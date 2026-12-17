@@ -1,1 +1,226 @@
-# AnswerShare
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/hero-dark.png">
+    <img src="docs/hero.png" width="100%" alt="AnswerShare: is AI naming you, or your rivals? Next to the headline, the demo dashboard shows that 48% (plus or minus 15 points) of AI answers name Ledgerline, up 18 points and bigger than the noise, and a Claude answer that names Ledgerline and cites its site, with three dots for three tries.">
+  </picture>
+</p>
+
+<p align="center">
+  <a href="https://github.com/MrSinux/AnswerShare/actions/workflows/ci.yml"><img src="https://github.com/MrSinux/AnswerShare/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"></a>
+  <img src="https://img.shields.io/badge/python-3.11%2B-blue" alt="Python 3.11 or newer">
+  <img src="https://img.shields.io/badge/cost%20to%20run-%240-brightgreen" alt="Cost to run: $0">
+</p>
+
+**AnswerShare** tracks how often AI answer engines name your brand and cite your site when people ask the questions your customers ask.\
+It asks every question **three times per engine**, because AI answers change from one try to the next, and puts a **95% range** on every number, so a real change can be told apart from noise.\
+It probes **Gemini** (with Google Search, on a free key) and **Claude** (with web search, through Claude Code on your own plan), so it costs **$0** to run.\
+It checks itself against what your site already records: **Bing Copilot citations**, **Search Console AI impressions** and **GA4 visits from AI assistants**.\
+Each run ends in a one-page dashboard and a **"what to do Monday" memo**. Both are built by fixed rules, not by AI, so every sentence traces back to a count.
+
+## Why this matters
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/ten-links-dark.png">
+    <img src="docs/ten-links.png" width="100%" alt="Left, a search page: ten links for 'best payroll software for a small business', with Ledgerline's site at rank 4, still on page one. Right, an AI answer to the same question that names PayNest, Staffwell and Tallyhand but not Ledgerline; asked three times, it names Ledgerline in one try out of three.">
+  </picture>
+</p>
+
+Search gave people ten links, and SEO measured where you ranked among them. An AI assistant gives one answer, and you are either in it or not.
+Rank trackers can't see that. AnswerShare measures **share of answers**: of the answers to your customers' questions, how many name you, how many cite your site, and how many name you first.
+
+## How it works
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/how-it-works-dark.png">
+    <img src="docs/how-it-works.png" width="100%" alt="How a run works, in five steps. 1, write the questions customers ask (category, problem, comparison). 2, ask each engine three times: Gemini 2.5 Flash with Google Search on the free tier, and Claude through Claude Code with web search on your plan. 3, keep every raw answer in SQLite. 4, count by fixed rules: named, site cited, named first, only on questions that don't already name you. 5, a 95% range on every rate; a change is real only when its range leaves out zero. Below: your own data (Bing Copilot citations, Google AI impressions, GA4 visits from AI assistants, read only) feeds the outputs: a dashboard, a Monday memo and a check of whether your data agrees.">
+  </picture>
+</p>
+
+1. **Write the questions.** One project file lists your brand, a few rivals and the questions customers really ask, each tagged as a category, problem, comparison or brand question.
+2. **Ask each engine three times.** `answershare run` sends every question to Gemini as it is, and to Claude with a short neutral instruction in place of Claude Code's coding prompt, each time in a fresh session with no history. The tries go round the whole question list, rather than asking one question three times in a row.
+3. **Keep every answer.** The full text, the sources each engine listed, the searches it ran, the model and the time go into a local SQLite file. Nothing is scored yet.
+4. **Count by fixed rules.** Is the brand named in the answer (whole word, any alias)? Is one of its domains among the sources? Is it the first tracked brand named? A brand's rates only use questions that don't already name it, so "Is Ledgerline any good?" can't pad Ledgerline's score.
+5. **Separate signal from noise.** Each rate gets a 95% range: the wider of a Wilson interval and a bootstrap over whole questions, because the three tries of one question tend to agree. The latest run is compared with the run before and with the run about four weeks earlier. A change is called real only when its own 95% range leaves out zero.
+6. **Check against your own data.** Bing, Search Console and GA4 exports are read (never written), and their four-week change is compared with the probes' four-week change: they agree, your data moved first, or they differ.
+7. **Read the results.** `answershare site` builds the dashboard and `answershare memo` writes the memo.
+
+The full reasoning, including what each choice gives up, is in [DECISIONS.md](DECISIONS.md).
+
+## See it in motion
+
+<p align="center">
+  <img src="docs/dashboard-tour.gif" width="100%" alt="Animated tour of the demo dashboard: switching between All engines, Gemini and Claude changes the headline rate; hovering the 'Over time' chart shows each run's rates with Ledgerline's 95% range; clicking a question opens its answers, and stepping through tries 1 to 3 shows Claude naming different brands each time; the page ends with the Monday memo.">
+</p>
+
+## Run the demo
+
+The demo needs no keys and makes no calls. It simulates eight weekly runs for **Ledgerline**, a fictional payroll app, against four fictional rivals, with a change on 23 November that the numbers have to pick out from the noise. Every brand and site in it is invented, and every domain ends in `.example`.
+
+You need Python 3.11 or newer and [uv](https://docs.astral.sh/uv/).
+
+```bash
+git clone https://github.com/MrSinux/AnswerShare.git
+cd AnswerShare
+uv sync
+uv run answershare demo --site site-build
+```
+
+Then open `site-build/index.html` in a browser. It works straight from disk; there is no server. The demo's memo is written to [`examples/demo/memo.md`](examples/demo/memo.md).
+
+## Track your own brand
+
+```bash
+uv sync --extra gemini               # adds Google's SDK for the Gemini engine
+uv run answershare init              # writes answershare.toml to fill in
+uv run answershare check             # are the engines ready? asks nothing
+uv run answershare run               # shows the plan and the cost, then asks y/N
+uv run answershare report            # the latest numbers in the terminal
+uv run answershare memo -o memo.md   # the Monday memo
+uv run answershare site              # the dashboard, in site-build/
+```
+
+`run` also takes `--engines claude`, `--samples 5`, `--questions id1,id2`, `--label "after the pricing page"` and `--resume RUN_ID`, which fills in whatever a stopped run missed. Answers are stored next to the project file in `answershare-data/`, which is git-ignored.
+
+### The engines
+
+| Engine | What AnswerShare calls | What you set up | Cost |
+| --- | --- | --- | --- |
+| **Gemini** | Google's `google-genai` SDK, model `gemini-2.5-flash`, with the Google Search tool turned on | A free API key from [Google AI Studio](https://aistudio.google.com/apikey) on a project with **billing turned off** | $0 on the free tier |
+| **Claude** | [Claude Code](https://code.claude.com/docs) in headless mode (`claude -p`), model `sonnet`, with only its web search tool | Claude Code signed in to your Claude plan | $0 extra; it counts against your plan's usage |
+
+**Gemini key.** Set `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) in your shell, or keep it in a `.env` file that you never commit and run with `uv run --env-file .env answershare ...`. On Windows you can store it in Credential Manager instead, so it is never in a file: `cmdkey /generic:AnswerShare/gemini /user:gemini /pass`.
+Keep billing off on the key's Google Cloud project. With billing off, the free tier answers "quota exhausted" when you run out; with billing on, the same calls are charged. AnswerShare can't see which one your project is set to.
+
+**Claude Code.** AnswerShare uses `ANSWERSHARE_CLAUDE_BIN` if you set it, otherwise `claude` on your `PATH`, otherwise the newest copy inside the VS Code, VS Code Insiders or Cursor extension folders. Each question runs in a new empty folder with `--safe-mode`, no MCP servers, slash commands off and only the WebSearch tool, so nothing on your machine can shape the answer. Three guards stop the run rather than ever spend money:
+
+- API-key variables are removed from the child process, and the run stops if Claude Code still reports an API-key sign-in;
+- the run stops if your plan reports paid extra usage;
+- the run stops once plan usage passes 80% (`max_plan_utilization` in the project file).
+
+When an engine hits a limit, the run keeps what it has, stops that engine and tells you the `--resume` command to finish later.
+
+### The project file
+
+```toml
+[project]
+name = "Ledgerline"
+
+[brand]
+name = "Ledgerline"
+aliases = ["Ledger Line"]       # other spellings that count as naming you
+domains = ["ledgerline.example"] # subdomains count too
+
+[[rivals]]
+name = "PayNest"
+domains = ["paynest.example"]
+
+[run]
+engines = ["gemini", "claude"]
+samples = 3
+
+[[questions]]
+id = "best-payroll-sme"
+intent = "category"              # category | problem | comparison | brand
+text = "What is the best payroll software for a small business in Malaysia?"
+
+[[firstparty]]                   # optional: numbers your site already records
+name = "Bing Copilot citations"
+file = "exports/Bing AI Daily*.csv"  # a glob; the newest file wins
+date_column = "Date"
+value_column = "Citations"
+kind = "daily"                   # or "snapshot" for exports of 28-day totals
+```
+
+`answershare init` writes a commented starter file, and [`examples/demo/project.toml`](examples/demo/project.toml) is a full one with twelve questions and three first-party series.
+
+## What you get
+
+| | |
+| --- | --- |
+| ![Over time: two small charts, named in answers and site cited as a source, with Ledgerline's line and its shaded 95% range rising after 23 November while four rivals are drawn in gray](docs/screenshots/trend.png) | ![You and your rivals: bars with whiskers for the share of answers naming each brand; next to it, sources to win, the sites cited in answers that named a rival but not Ledgerline](docs/screenshots/brands-sources.png) |
+| **Over time**: each run with your 95% range, rivals in gray | **Rivals and sources to win**: where to get listed next |
+| ![Question grid: one row per question with three dots per engine for the three tries, filled when the answer named Ledgerline, and which rivals were named instead](docs/screenshots/questions.png) | ![Answer reader: Gemini's and Claude's answers to one question side by side, with Ledgerline highlighted in blue, rivals in gray, buttons for tries 1 to 3 and the sources each engine listed](docs/screenshots/answers.png) |
+| **Every question, every try**: one dot per answer | **Read the answers**: highlights, sources, all three tries |
+| ![Does your own data agree: three cards for Bing Copilot citations, Google AI impressions and GA4 visits from AI assistants, each with its four-week change and a verdict](docs/screenshots/firstparty.png) | ![The Monday memo rendered in the dashboard: bottom line, where you stand by engine, what changed beyond the noise, and a numbered to-do list](docs/screenshots/memo.png) |
+| **Your own data**: does it agree with the probes? | **The Monday memo**: what changed and what to do |
+
+### A memo, from the demo
+
+> **Bottom line:** AI answers name Ledgerline more often: 30% of answers on 2026-11-16, 48% now. That's bigger than the noise. PayNest is still named in 83% (±10).
+>
+> **Do this Monday**
+> 1. **Get onto smeplaybook.example.** AI cited it in 27 answers that named a rival but not Ledgerline (for example "We run payroll in spreadsheets. What should we move to?"). Most-cited page: https://smeplaybook.example/guides/running-payroll
+> 2. **Make "Which payroll and HR app should a 20-person startup in Kuala Lumpur use?" a sure thing.** Gemini names Ledgerline in 2 of 3 tries. You're close; strengthen the page it should cite.
+> 3. **Claude read https://ledgerline.example/compare/paynest but didn't cite it** for "What is the best payroll software for a small business in Malaysia?" in 2 of 3 tries. Put the direct answer near the top of that page.
+
+Shortened; the full memo is in [`examples/demo/memo.md`](examples/demo/memo.md). The to-do list has up to six items, each drawn from one rule: sources cited in answers you're missing from, questions where rivals are named and you never are, questions you win only sometimes, and pages an engine read but didn't cite.
+
+## The numbers, defined
+
+| Number | Meaning |
+| --- | --- |
+| **Named** | Share of answers whose text names the brand or an alias, as a whole word, ignoring case. Link addresses don't count; link text does. |
+| **Site cited** | Share of answers whose sources include one of the brand's domains or a subdomain. For Gemini, the sources are the pages in its search grounding; for Claude, the links in its final answer. |
+| **Named first** | Share of answers where the brand is the first tracked brand named. |
+| **Share of voice** | The brand's share of all tracked-brand mentions, on questions that name no tracked brand. |
+| **95% range** | The wider of a Wilson interval and a bootstrap that resamples whole questions. The bootstrap has a fixed seed, so the same answers always give the same range. |
+| **Real change** | The 95% range of the difference leaves out zero: the wider of Newcombe's interval and a paired bootstrap over the questions both runs asked. |
+| **Near miss** | Claude read one of your pages while searching but didn't cite it. A hint about which page to fix. |
+
+Ten questions, three tries and two engines give ranges of roughly ±15 points. To narrow them, add questions; more tries of the same question help less, because they tend to agree.
+
+## Tech stack
+
+| Layer | Technology |
+| --- | --- |
+| Language | Python 3.11+ (standard library only for the core: `sqlite3`, `tomllib`, `csv`, `argparse`) |
+| Gemini engine | [`google-genai`](https://github.com/googleapis/python-genai), an optional extra |
+| Claude engine | [Claude Code](https://code.claude.com/docs) CLI in headless mode, streamed JSON output |
+| Storage | SQLite, one file per project |
+| Dashboard | One HTML page, one stylesheet and plain JavaScript drawing SVG; data in `data.js` so it opens from disk |
+| Windows key storage | Credential Manager, read with `ctypes` |
+| Tooling | [uv](https://docs.astral.sh/uv/), pytest (32 tests), Ruff |
+| CI | GitHub Actions on Ubuntu (Python 3.11 and 3.14) and Windows (3.14): lint, tests, a script check of the dashboard, and a demo build |
+
+## Project structure
+
+```text
+src/answershare/
+  cli.py          the answershare command: init, check, run, report, memo, site, demo
+  config.py       reads and checks the project file
+  engines/        gemini.py (google-genai), claude_cli.py (Claude Code headless), base.py
+  runner.py       asks the questions: tries outside, questions inside, per-engine pacing, resume
+  store.py        SQLite: runs and raw answers
+  detect.py       the counting rules: names, aliases, domains, overlaps
+  stats.py        Wilson, bootstraps, Newcombe, real-change test
+  report.py       scores on read, builds every number the dashboard and memo use
+  memo.py         the Monday memo, by rules
+  firstparty.py   reads Bing, Search Console and GA4 exports (any CSV with a date and a number)
+  credentials.py  the Gemini key from the environment or Windows Credential Manager
+  site.py         writes the dashboard
+  demo.py         the fictional demo: simulated engines run through the real pipeline
+  web/            index.html, app.js, style.css
+  templates/      the starter and demo project files
+examples/demo/    the demo's project file, first-party CSVs and memo
+tests/            counting rules, statistics, both engines (with fakes), first-party, the whole pipeline
+```
+
+## Limits
+
+- **API answers are not the consumer apps.** The Gemini API with search and Claude Code with web search are close to, but not the same as, the Gemini app or claude.ai, which add their own instructions, location and memory. AnswerShare asks the same way every run, so its trend is meaningful even where one answer differs from what one person would see.
+- **ChatGPT, Perplexity and Google's AI Overviews aren't probed.** None has a free way in. They show up only indirectly, through the first-party check: GA4 counts visits from ChatGPT and other assistants, and Search Console counts Google AI impressions.
+- **The questions decide the answer.** Rates describe your question set, not the whole internet. Write questions customers really ask, and keep the set stable between runs so runs compare.
+- **Fixed rules miss paraphrases.** "The payroll app from Penang" won't count as naming you. Aliases cover the common cases, and every answer can be read in the dashboard.
+- **Free tiers have quotas.** A long run can hit Gemini's daily limit or your Claude plan's guard; `--resume` finishes it later.
+- **Small samples give wide ranges.** That is the point of showing them: a 5-point move on ten questions is usually noise, and the dashboard says so.
+
+## Decisions
+
+Why it asks three times, why rules and not AI do the counting, why only unprompted questions count, and what each choice gives up: [DECISIONS.md](DECISIONS.md).
+
+## License
+
+[MIT](LICENSE). The demo's brands, sites, answers and numbers are fictional.
