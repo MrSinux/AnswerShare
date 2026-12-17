@@ -8,7 +8,7 @@ from importlib import resources
 from pathlib import Path
 
 from .config import Project
-from .memo import build_memo
+from .memo import build_memo, firstparty_verdicts
 from .report import build_report
 from .store import Store
 
@@ -22,7 +22,11 @@ def build_site(project: Project, out: Path, demo: bool = False) -> Path:
         report = build_report(project, store)
     report["demo"] = demo
     report["memo"] = build_memo(report)
-    (out / "data.json").write_text(json.dumps(report, separators=(",", ":")), encoding="utf-8")
+    report["firstparty_check"] = firstparty_verdicts(report)
+    payload = json.dumps(report, separators=(",", ":"))
+    (out / "data.json").write_text(payload, encoding="utf-8")
+    # data.js lets index.html open straight from disk (file://), where fetch() is blocked.
+    (out / "data.js").write_text(f"window.ANSWERSHARE_DATA = {payload};\n", encoding="utf-8")
     web = resources.files("answershare").joinpath("web")
     for name in ASSETS:
         src = web.joinpath(name)

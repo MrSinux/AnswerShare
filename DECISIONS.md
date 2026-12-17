@@ -1,0 +1,140 @@
+# Decisions
+
+Why AnswerShare works the way it does. Each entry says what was chosen, what was
+given up, and why.
+
+## 1. Measure the answer, not a ranking
+
+Search used to return ten links, and SEO measured where you ranked among them. An AI
+assistant returns one answer. Either it names you or it doesn't, and either it links to
+your site or it doesn't. So the core metric is **share of answers**: of the answers to
+questions your customers ask, how many name you. Citation rate (your site listed as a
+source) and "named first" sit next to it.
+
+## 2. Ask every question several times
+
+Ask an assistant the same question twice and you can get two different lists. A tracker
+that asks once and reports "you dropped from 3 mentions to 2" is mostly reporting noise.
+AnswerShare asks each question 3 times per engine by default and shows every rate with a
+95% range. A change between runs is only called real when its range doesn't include zero.
+
+Given up: three times the calls. On the free tiers used here that costs time, not money.
+
+## 3. Error bars that allow for clustered answers
+
+The three answers to one question tend to agree with each other, so they are not three
+independent coin flips. Treating 10 questions × 3 tries as 30 independent answers would
+make the ranges too narrow. Each range is the **wider** of two intervals:
+
+- a Wilson interval, which treats every answer as independent, and
+- a bootstrap that resamples whole questions, which allows for answers to one question
+  agreeing.
+
+Changes between runs use the same idea: the wider of Newcombe's interval for a
+difference and a paired bootstrap over the questions both runs asked. Bootstraps use a
+fixed seed, so the same data always gives the same numbers.
+
+## 4. Only count questions that don't already name the brand
+
+"Is Ledgerline any good?" will always mention Ledgerline. Counting it would inflate the
+rate and say nothing about whether AI recommends the brand unprompted. A brand's rates
+only use questions whose text doesn't name that brand, using the same matching rules as
+the answers. Questions that do name it still run, and their answers can be read in the
+dashboard.
+
+## 5. Count with fixed rules, not with AI
+
+Mentions and citations are counted by deterministic rules: whole-word, case-insensitive
+matching of the brand's name and aliases in the answer's visible text, and matching the
+brand's domains (including subdomains) against the engine's source list. Where one
+brand's name sits inside another's ("Nest" inside "Nest Payroll"), the longer match wins.
+
+Given up: a model could catch paraphrases such as "the payroll app from Penang". Gained:
+every number can be checked by hand, rerunning gives identical results, and scoring costs
+nothing. Aliases cover the common misses.
+
+## 6. Store raw answers, score when reading
+
+The database keeps what each engine said and which sources it listed. Scores are
+recomputed every time a report is built. Fixing an alias or adding a rival re-scores the
+whole history consistently, with no migration.
+
+## 7. $0 to run
+
+| Engine | How it is reached | Cost |
+|---|---|---|
+| Gemini | Official `google-genai` SDK with Google Search grounding, on a free Google AI Studio key | $0 on the free tier |
+| Claude | Claude Code in headless mode with only its web search tool, on the user's Claude plan | $0 extra; counts against plan usage |
+
+ChatGPT, Perplexity and Google's AI Overviews have no free way to be probed live, so
+they are not called. They are covered indirectly by the first-party check (8): GA4 shows
+visits from ChatGPT and other assistants, and Search Console shows Google AI impressions.
+
+The Claude adapter has three guards so it can never turn into a bill: it removes API-key
+variables from the child process and stops if Claude Code still reports an API-key
+sign-in; it stops if the plan reports paid extra usage; and it stops when plan usage
+passes a set share (80% by default). Gemini's free tier answers "quota exhausted" instead
+of charging, as long as billing stays off on the key's project, which AnswerShare can't
+see, so the README says so plainly.
+
+## 8. Check the probes against first-party data
+
+Probes are a sample of questions. First-party numbers are what actually happened: Bing
+Webmaster Tools reports Copilot citations, Search Console reports AI impressions, GA4
+reports sessions from AI assistants. AnswerShare reads any CSV with a date and a number,
+compares the last 28 days with the 28 before, and compares that direction with the probes
+over the same four weeks. When they disagree, the memo says so instead of picking one.
+
+## 9. API answers are not the consumer apps
+
+The Gemini API with grounding and Claude Code with web search are not identical to the
+Gemini app or claude.ai: the consumer apps add their own instructions, location,
+personalisation and memory. AnswerShare is a **consistent probe**, asked the same way
+every run, so the trend is meaningful even where a single answer differs from what one
+user would see. Claude runs with a short neutral instruction ("a member of the public is
+asking") instead of Claude Code's coding prompt.
+
+## 10. Nothing personal can leak into the Claude probe
+
+Claude Code normally loads the user's notes, settings, plugins and connected services.
+Each question runs in a new empty folder with `--safe-mode`, no MCP servers, slash
+commands off and only the WebSearch tool, so the answer can't be shaped by anything on
+the machine.
+
+## 11. What counts as cited differs by engine, and is recorded as such
+
+- Gemini: the pages in its grounding metadata. Gemini hides each one behind a short-lived
+  Google redirect; AnswerShare reads the real address from the redirect header without
+  fetching the page.
+- Claude: the links in its final answer. Claude Code also exposes every search result it
+  looked at, so AnswerShare records a **near miss** when Claude read your page but didn't
+  cite it, which is a useful hint about which page to improve.
+
+## 12. A memo written by rules
+
+The "what to do Monday" memo is assembled from the report by fixed rules: the sources
+cited in answers that named a rival but not you, the questions where rivals are named
+and you never are, the questions you win only sometimes, and near misses. Every sentence
+traces back to a number. An AI-written summary would read more smoothly, but it could
+also state things the data doesn't support.
+
+## 13. A public demo with fictional data only
+
+The live demo uses invented brands on `.example` domains (reserved for documentation),
+simulated answers and made-up first-party numbers. The simulation runs through the same
+runner, store, scoring and dashboard as a real run, so the demo exercises the real
+pipeline. Real runs, keys and first-party exports stay on the owner's machine and out of
+git.
+
+## 14. Small, boring stack
+
+Python standard library for the core (SQLite, `tomllib`, `csv`, `argparse`); the Gemini
+SDK is an optional extra. The dashboard is one HTML page, one stylesheet and plain
+JavaScript drawing SVG, with the data in a `data.js` file so it also opens straight from
+disk. No server, no keys in the browser, nothing to keep running.
+
+## 15. On demand, not scheduled
+
+Runs happen when asked. AI answers don't change hour to hour, a weekly or monthly run is
+enough to see a trend, and an unattended schedule would spend free quota and plan usage
+nobody is watching.

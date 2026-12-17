@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AnswerShare: how often AI names your brand</title>
+  <meta name="description" content="How often AI answer engines name and cite a brand, measured with error bars.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23257de0'/%3E%3Ccircle cx='10' cy='16' r='3.2' fill='white'/%3E%3Ccircle cx='16' cy='16' r='3.2' fill='white'/%3E%3Ccircle cx='22' cy='16' r='3.2' fill='none' stroke='white' stroke-width='1.6'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap">
+      <div class="wordmark">
+        <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--you)"/><circle cx="10" cy="16" r="3.2" fill="#fff"/><circle cx="16" cy="16" r="3.2" fill="#fff"/><circle cx="22" cy="16" r="3.2" fill="none" stroke="#fff" stroke-width="1.6"/></svg>
+        AnswerShare
+      </div>
+      <div class="top-actions">
+        <a href="https://github.com/MrSinux/AnswerShare">GitHub</a>
+        <button class="icon-btn" id="theme-btn" type="button" aria-label="Switch light or dark theme">Theme</button>
+      </div>
+    </div>
+  </header>
+  <div class="banner" id="demo-banner" hidden>
+    <div class="wrap"><strong>Demo data.</strong> Fictional brands, simulated answers and made-up site numbers, so the dashboard can be shown in public. Real runs stay on the owner's computer.</div>
+  </div>
+
+  <main class="wrap" id="app">
+    <section class="intro">
+      <p class="eyebrow" id="run-line"></p>
+      <h1 id="project-name">AnswerShare</h1>
+      <p class="desc" id="project-desc"></p>
+    </section>
+
+    <div class="filters" role="group" aria-label="Engine filter">
+      <span class="label">Engine</span>
+      <div class="seg" id="engine-filter"></div>
+    </div>
+
+    <section class="card hero" aria-live="polite">
+      <div>
+        <div class="hero-figure" id="hero-figure"></div>
+        <p class="hero-label" id="hero-label"></p>
+        <p class="hero-note" id="hero-note"></p>
+        <div id="hero-verdict"></div>
+      </div>
+      <div class="hero-side">
+        <h3>Biggest rival</h3>
+        <p class="bottom-line" id="bottom-line"></p>
+      </div>
+    </section>
+
+    <section class="kpis" id="kpis"></section>
+
+    <section class="card" id="trend-card">
+      <div class="card-head">
+        <div>
+          <h2>Over time</h2>
+          <p class="sub">Share of answers that name each brand, and that cite its site, run by run. The shaded band is the 95% range for your brand: movement inside it is noise.</p>
+        </div>
+        <button class="table-toggle" type="button" data-table="trend">Table</button>
+      </div>
+      <div class="legend" id="trend-legend"></div>
+      <div class="small-multiples" id="trend"></div>
+    </section>
+
+    <div class="grid-2">
+      <section class="card" id="brands-card">
+        <div class="card-head">
+          <div>
+            <h2>You and your rivals, latest run</h2>
+            <p class="sub">Share of answers naming each brand. Whiskers show the 95% range.</p>
+          </div>
+          <button class="table-toggle" type="button" data-table="brands">Table</button>
+        </div>
+        <div id="brands"></div>
+      </section>
+      <section class="card" id="sources-card">
+        <div class="card-head">
+          <div>
+            <h2>Sources to win</h2>
+            <p class="sub">Sites the engines cited in answers that named a rival but not you. Getting listed there is the most direct fix.</p>
+          </div>
+        </div>
+        <div id="sources"></div>
+      </section>
+    </div>
+
+    <section class="card" id="questions-card">
+      <div class="card-head">
+        <div>
+          <h2>Question by question</h2>
+          <p class="sub">Each dot is one try. Filled means the answer named you. Click a question to read the answers.</p>
+        </div>
+      </div>
+      <div style="overflow-x:auto"><table class="qtable" id="questions"></table></div>
+      <p class="section-note" id="questions-note"></p>
+    </section>
+
+    <section class="card" id="answers-card">
+      <div class="card-head">
+        <div>
+          <h2>Read the answers</h2>
+          <p class="sub">Your brand is highlighted in blue, rivals in gray. Sources outlined in blue are your own site.</p>
+        </div>
+      </div>
+      <div class="viewer-controls">
+        <label for="question-select" class="sr-only">Question</label>
+        <select id="question-select"></select>
+      </div>
+      <div class="answers-grid" id="answers"></div>
+    </section>
+
+    <div class="divider">Outside the probes: not affected by the engine filter</div>
+
+    <section class="card" id="firstparty-card">
+      <div class="card-head">
+        <div>
+          <h2>Does your own data agree?</h2>
+          <p class="sub">What actually happened on the site, from tools you already use, compared with what the probes found over the same four weeks.</p>
+        </div>
+        <button class="table-toggle" type="button" data-table="firstparty">Table</button>
+      </div>
+      <div class="fp-grid" id="firstparty"></div>
+    </section>
+
+    <section class="card" id="memo-card">
+      <div class="card-head">
+        <div>
+          <h2>What to do Monday</h2>
+          <p class="sub">Written by fixed rules from the numbers above, so every line traces back to the data.</p>
+        </div>
+      </div>
+      <div class="memo" id="memo"></div>
+    </section>
+  </main>
+
+  <footer class="wrap">
+    <p>Each question is asked several times per engine, because AI answers change from one try to the next. A brand is only counted on questions that don't already name it. "Named" means the answer's text names the brand; "cited" means the engine listed the brand's site as a source. Ranges are 95%: the wider of a Wilson interval and a bootstrap over questions.</p>
+    <p id="generated"></p>
+  </footer>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

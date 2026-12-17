@@ -197,35 +197,14 @@ def build_memo(report: dict, max_actions: int = 5) -> str:
     lines.append("")
 
     # First-party check --------------------------------------------------
-    fp = [s for s in report.get("firstparty", []) if not s.get("error")]
-    if fp:
+    checks = firstparty_verdicts(report)
+    if checks:
         lines += ["## Does your own data agree?", ""]
-        for s in fp:
-            hint = s["engine_hint"] or "all"
-            probe = _direction(((trend or changes).get(hint) or {}).get(brand, {}).get("mention"))
-            if s["change"] is None:
-                own = "flat" if s["previous"] == s["last"] else "unknown"
-            elif s["change"] > 0.10:
-                own = "up"
-            elif s["change"] < -0.10:
-                own = "down"
-            else:
-                own = "flat"
-            window = "last 28 days" if s["kind"] == "daily" else "latest export"
-            detail = f"{s['last']:,.0f} in the {window}"
-            if s["change"] is not None:
-                detail += f", {s['change'] * 100:+.0f}% on the period before"
-            if probe == "unknown" or own == "unknown":
-                verdict = "Can't compare yet."
-            elif probe == own:
-                verdict = f"Agrees with the {engine_name(hint)} probes ({own})."
-            elif probe == "flat" and own != "flat":
-                verdict = (f"Your data is {own}; the {engine_name(hint)} probes show no change "
-                           "beyond the noise yet.")
-            else:
-                verdict = (f"Probes say {probe}, your data says {own}. "
-                           "Worth a look before acting.")
-            lines.append(f"- **{s['name']}:** {detail}. {verdict}")
+        for c in checks:
+            detail = f"{c['last']:,.0f} in the {c['window']}"
+            if c["change"] is not None:
+                detail += f", {c['change'] * 100:+.0f}% on the period before"
+            lines.append(f"- **{c['name']}:** {detail}. {c['verdict']}")
         lines.append("")
 
     lines += [
@@ -237,3 +216,52 @@ def build_memo(report: dict, max_actions: int = 5) -> str:
         "",
     ]
     return "\n".join(lines)
+
+
+def firstparty_verdicts(report: dict) -> list[dict]:
+    """Compare each first-party series with the probes over the same four weeks."""
+    if report.get("empty"):
+        return []
+    brand = report["project"]["brand"]["name"]
+    compare = report.get("changes_baseline") or report.get("changes") or {}
+    out = []
+    for s in report.get("firstparty", []):
+        if s.get("error"):
+            continue
+        hint = s["engine_hint"] if s["engine_hint"] in compare else "all"
+        probe = _direction((compare.get(hint) or {}).get(brand, {}).get("mention"))
+        if s["change"] is None:
+            own = "flat" if s["previous"] == s["last"] and s["previous"] is not None else "unknown"
+        elif s["change"] > 0.10:
+            own = "up"
+        elif s["change"] < -0.10:
+            own = "down"
+        else:
+            own = "flat"
+        if probe == "unknown" or own == "unknown":
+            code, verdict = "unknown", "Can't compare yet."
+        elif probe == own:
+            code, verdict = "agree", f"Agrees with the {engine_name(hint)} probes ({own})."
+        elif probe == "flat":
+            code = "early"
+            verdict = (f"Your data is {own}; the {engine_name(hint)} probes show no change "
+                       "beyond the noise yet.")
+        else:
+            code = "differ"
+            verdict = f"Probes say {probe}, your data says {own}. Worth a look before acting."
+        out.append({
+            "name": s["name"],
+            "kind": s["kind"],
+            "window": "last 28 days" if s["kind"] == "daily" else "latest export",
+            "last": s["last"],
+            "previous": s["previous"],
+            "change": s["change"],
+            "through": s["through"],
+            "points": s["points"],
+            "engine": hint,
+            "own": own,
+            "probe": probe,
+            "code": code,
+            "verdict": verdict,
+        })
+    return out

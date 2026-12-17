@@ -18,6 +18,10 @@ from .store import Store
 DEFAULT_PROJECT = "answershare.toml"
 
 
+def plural(n: int, word: str) -> str:
+    return f"{n} {word}" + ("" if n == 1 else "s")
+
+
 def _project(args):
     return load_project(args.project)
 
@@ -49,8 +53,8 @@ def _engines(project, names):
 
 def cmd_check(args) -> int:
     project = _project(args)
-    print(f"{project.name}: {len(project.questions)} questions, brand {project.brand.name}, "
-          f"{len(project.rivals)} rivals")
+    print(f"{project.name}: {plural(len(project.questions), 'question')}, brand "
+          f"{project.brand.name}, {plural(len(project.rivals), 'rival')}")
     _, problems = _engines(project, project.engines)
     return 1 if problems else 0
 
@@ -64,14 +68,14 @@ def cmd_run(args) -> int:
         wanted = args.questions.split(",")
         questions = tuple(project.question(q) for q in wanted)
     calls = len(questions) * samples
-    print(f"{project.name}: {len(questions)} questions x {samples} samples")
+    print(f"{project.name}: {plural(len(questions), 'question')} x {plural(samples, 'sample')}")
     engines, _ = _engines(project, names)
     if not engines:
         print("No engine is ready, so nothing was asked.")
         return 1
     for name in engines:
         cost = {"gemini": "free tier, $0", "claude": "uses your Claude plan, $0 extra"}.get(name, "")
-        print(f"  {engine_name(name)}: {calls} calls ({cost})")
+        print(f"  {engine_name(name)}: {plural(calls, 'call')} ({cost})")
     if not args.yes:
         reply = input("Go ahead? [y/N] ").strip().lower()
         if reply not in ("y", "yes"):
