@@ -121,12 +121,15 @@ def _matrix(scored: Scored, project: Project, unprompted: dict) -> list[dict]:
     return rows
 
 
-def _sources(scored: Scored, project: Project) -> list[dict]:
+def _sources(scored: Scored, project: Project, unprompted: dict) -> list[dict]:
     focus = project.brand.name
     owner_of = {}
     by_domain: dict[str, dict] = {}
     for a, h in zip(scored.answers, scored.hits, strict=True):
         gap = not h[focus].mentioned and any(h[r.name].mentioned for r in project.rivals)
+        # Answers that leave you out on questions that don't name you, rivals or not. Used
+        # when no tracked rival is named at all, so there are no rival gaps to count.
+        miss = not h[focus].mentioned and focus in unprompted[a.question_id]
         hosts_seen = set()
         for s in a.sources:
             host = source_host(s)
@@ -135,13 +138,16 @@ def _sources(scored: Scored, project: Project) -> list[dict]:
             hosts_seen.add(host)
             d = by_domain.setdefault(
                 host,
-                {"domain": host, "answers": 0, "gap_answers": 0, "urls": Counter(),
-                 "questions": set(), "engines": set(), "gap_q": Counter()},
+                {"domain": host, "answers": 0, "gap_answers": 0, "miss_answers": 0, "urls": Counter(),
+                 "questions": set(), "engines": set(), "gap_q": Counter(), "miss_q": Counter()},
             )
             d["answers"] += 1
             d["gap_answers"] += int(gap)
+            d["miss_answers"] += int(miss)
             if gap:
                 d["gap_q"][a.question_id] += 1
+            if miss:
+                d["miss_q"][a.question_id] += 1
             d["urls"][s.url] += 1
             d["questions"].add(a.question_id)
             d["engines"].add(a.engine)
@@ -163,6 +169,8 @@ def _sources(scored: Scored, project: Project) -> list[dict]:
                 "questions": sorted(d["questions"]),
                 "gap_question": d["gap_q"].most_common(1)[0][0] if d["gap_q"] else None,
                 "gap_questions": [q for q, _ in d["gap_q"].most_common()],
+                "miss_answers": d["miss_answers"],
+                "miss_questions": [q for q, _ in d["miss_q"].most_common()],
                 "engines": sorted(d["engines"]),
             }
         )
@@ -293,7 +301,7 @@ def build_report(project: Project, store: Store, include_answers: bool = True) -
     base["changes_baseline"] = _changes(project, scored_runs[baseline.id], s_latest, engines,
                                         unprompted, latest.id + 1) if baseline else {}
     base["matrix"] = _matrix(s_latest, project, unprompted)
-    base["sources"] = _sources(s_latest, project)
+    base["sources"] = _sources(s_latest, project, unprompted)
     base["near_misses"] = _near_misses(s_latest, project)
     base["firstparty"] = [s.as_dict() for s in firstparty.load_all(project)]
     if include_answers:

@@ -36,6 +36,10 @@ def _top_rival(metrics: dict, rivals: list[str]) -> tuple[str, dict] | None:
     return name, metrics[name]
 
 
+def _named(rival: tuple[str, dict] | None) -> bool:
+    return bool(rival) and rival[1]["mention"]["rate"] > 0
+
+
 def _direction(change: dict | None) -> str:
     if not change:
         return "unknown"
@@ -44,7 +48,7 @@ def _direction(change: dict | None) -> str:
     return "flat"
 
 
-def build_memo(report: dict, max_actions: int = 5) -> str:
+def build_memo(report: dict, max_actions: int = 6) -> str:
     p = report["project"]
     brand = p["brand"]["name"]
     rivals = [r["name"] for r in p["rivals"]]
@@ -77,12 +81,14 @@ def build_memo(report: dict, max_actions: int = 5) -> str:
         word = "more" if move == "up" else "less"
         bottom = (f"AI answers name {brand} {word} often: {pct(ch['before'])} of answers on "
                   f"{since['date']}, {pct(ch['after'])} now. That's bigger than the noise.")
-        if rival:
+        if _named(rival):
             bottom += f" {rival[0]} is still named in {pm(rival[1]['mention'])}."
     else:
         bottom = f"AI answers name {brand} in {pm(allm['mention'])} of answers"
-        if rival:
+        if _named(rival):
             bottom += f", against {pm(rival[1]['mention'])} for {rival[0]}"
+        elif rival:
+            bottom += ", and name none of your tracked rivals either"
         bottom += "." if move == "unknown" else ", with no change beyond the noise."
     lines += [f"# AnswerShare memo: {p['name']}", "",
               f"Run of {latest['date']} · {latest['answers']} answers · "
@@ -96,7 +102,7 @@ def build_memo(report: dict, max_actions: int = 5) -> str:
     for e in ["all", *engines]:
         m = metrics[e]
         r = _top_rival(m, rivals)
-        rival_cell = f"{r[0]} {pm(r[1]['mention'])}" if r else "n/a"
+        rival_cell = f"{r[0]} {pm(r[1]['mention'])}" if _named(r) else ("none named" if r else "n/a")
         lines.append(f"| {engine_name(e)} | {pm(m[brand]['mention'])} | {rival_cell} | "
                      f"{pm(m[brand]['citation'])} |")
     fair = metrics["all"][brand]["questions"]
@@ -138,17 +144,24 @@ def build_memo(report: dict, max_actions: int = 5) -> str:
 
     # Actions -------------------------------------------------------------
     actions: list[str] = []
-    gap_sources = [s for s in report["sources"] if not s["owner"] and s["gap_answers"] > 0]
-    gap_sources.sort(key=lambda s: (-s["gap_answers"], -s["answers"]))
+    others = [s for s in report["sources"] if not s["owner"]]
+    picks = [(s, s["gap_answers"], s.get("gap_questions") or [], f"that named a rival but not {brand}")
+             for s in sorted((s for s in others if s["gap_answers"] > 0),
+                             key=lambda s: (-s["gap_answers"], -s["answers"]))[:2]]
+    if not picks:
+        # No tracked rival was named anywhere, so there are no rival gaps: fall back to the
+        # sources cited in answers that left you out.
+        picks = [(s, s["miss_answers"], s.get("miss_questions") or [], f"that didn't name {brand}")
+                 for s in sorted((s for s in others if s.get("miss_answers", 0) > 0),
+                                 key=lambda s: (-s["miss_answers"], -s["answers"]))[:2]]
     used_q: set[str] = set()
-    for s in gap_sources[:2]:
-        qid = next((q for q in s.get("gap_questions", []) if q not in used_q),
-                   s["gap_question"] or s["questions"][0])
+    for s, n, qids, why in picks:
+        qid = next((q for q in qids if q not in used_q), qids[0] if qids else s["questions"][0])
         used_q.add(qid)
         q = questions.get(qid, {}).get("text", "")
         actions.append(
-            f"**Get onto {s['domain']}.** AI cited it in {s['gap_answers']} answers that named a "
-            f"rival but not {brand} (for example \"{q}\"). Most-cited page: {s['top_url']}"
+            f"**Get onto {s['domain']}.** AI cited it in {n} answers {why} "
+            f"(for example \"{q}\"). Most-cited page: {s['top_url']}"
         )
 
     gaps = []
@@ -158,14 +171,38 @@ def build_memo(report: dict, max_actions: int = 5) -> str:
         k = sum(c["k"] for c in row["engines"].values())
         n = sum(c["n"] for c in row["engines"].values())
         rv = sum(sum(c["rivals"].values()) for c in row["engines"].values())
-        if n and k == 0 and rv:
+        if n and k == 0:
             named = sorted({r for c in row["engines"].values() for r in c["rivals"]})
-            gaps.append((rv, row, named))
-    for _, row, named in sorted(gaps, key=lambda g: -g[0])[:2]:
+            gaps.append((rv, n, row, named))
+    # Questions where rivals are named and you never are come first; then ones nobody wins.
+    for _, n, row, named in sorted(gaps, key=lambda g: -g[0])[:2]:
+        kind = INTENT_NAMES.get(row["intent"], row["intent"])
+        why = (f"AI named {', '.join(named)} for this {kind} question and never {brand}." if named
+               else f"No engine named {brand} for this {kind} question in {n} tries.")
         actions.append(
-            f"**Answer \"{row['text']}\" on your site.** AI named {', '.join(named)} for this "
-            f"{INTENT_NAMES.get(row['intent'], row['intent'])} question and never {brand}. "
+            f"**Answer \"{row['text']}\" on your site.** {why} "
             f"A clear page that answers it directly gives engines something to cite."
+        )
+
+    # Questions about the brand itself where the engines never cite its own site.
+    site = p["brand"]["domains"][0] if p["brand"]["domains"] else None
+    unfound = []
+    for row in report["matrix"]:
+        if not row["names_brand"]:
+            continue
+        n = sum(c["n"] for c in row["engines"].values())
+        if n and site and sum(c.get("cited", 0) for c in row["engines"].values()) == 0:
+            unfound.append((n, row))
+    if unfound:
+        n, row = unfound[0]
+        who = " or ".join(engine_name(e) for e in row["engines"])
+        rest = len(unfound) - 1
+        more = (f" The same goes for {rest} other {'question' if rest == 1 else 'questions'} "
+                f"about {brand}.") if rest else ""
+        actions.append(
+            f"**Get {site} cited when people ask about {brand}.** In {n} tries at \"{row['text']}\", "
+            f"{who} never listed {site} as a source.{more} A page on {site} that answers this "
+            f"plainly, and that search engines have indexed, gives them your own words to cite."
         )
 
     close = []
@@ -254,7 +291,13 @@ def firstparty_verdicts(report: dict) -> list[dict]:
         else:
             own = "flat"
         if probe == "unknown" or own == "unknown":
-            code, verdict = "unknown", "Can't compare yet."
+            code = "unknown"
+            if own == "unknown":
+                verdict = "Not enough of your own data to compare yet."
+            elif len(report.get("runs", [])) < 2:
+                verdict = "Compare with the probes after the next run."
+            else:
+                verdict = "Can't compare yet."
         elif probe == own:
             code, verdict = "agree", f"Agrees with {probes} ({own})."
         elif probe == "flat":

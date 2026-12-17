@@ -2,8 +2,10 @@ import json
 import re
 
 from answershare.cli import main
+from answershare.config import load_project
 from answershare.demo import build_demo
 from answershare.memo import build_memo
+from answershare.models import Answer, Source
 from answershare.report import build_report
 from answershare.store import Store
 
@@ -46,3 +48,47 @@ def test_cli_demo_and_site(tmp_path, capsys):
     assert data["demo"] is True and data["memo"].startswith("# AnswerShare memo")
     assert main(["report", "-p", str(folder / "project.toml")]) == 0
     assert "Ledgerline" in capsys.readouterr().out
+
+
+NOBODY_WINS = """
+[project]
+name = "Quiet market"
+[brand]
+name = "Ledgerline"
+domains = ["ledgerline.example"]
+[[rivals]]
+name = "PayNest"
+domains = ["paynest.example"]
+[run]
+engines = ["claude"]
+samples = 2
+[[questions]]
+id = "best"
+text = "What is the best payroll app for a small team?"
+[[questions]]
+id = "about"
+intent = "brand"
+text = "What does Ledgerline do?"
+"""
+
+
+def test_memo_when_no_tracked_brand_is_named(tmp_path):
+    """Real markets often name brands you don't track. The memo should still say what to do."""
+    (tmp_path / "project.toml").write_text(NOBODY_WINS, encoding="utf-8")
+    project = load_project(tmp_path / "project.toml")
+    guide = Source("https://payrollguide.example/top-apps", "Top apps", "payrollguide.example")
+    with Store(project.db_path) as store:
+        run = store.new_run(("claude",), 2)
+        for sample in (1, 2):
+            store.add_answer(Answer(run, "best", "claude", sample, "m", "Try Acme Pay or Zed HR.",
+                                    [guide], [], [], "t", 0))
+            store.add_answer(Answer(run, "about", "claude", sample, "m",
+                                    "I couldn't find much about Ledgerline.", [], [], [], "t", 0))
+        report = build_report(project, store)
+    memo = build_memo(report)
+    assert "and name none of your tracked rivals either" in memo
+    assert "| Claude | 0% (" in memo and "| none named |" in memo
+    assert "**Get onto payrollguide.example.** AI cited it in 2 answers that didn't name Ledgerline" in memo
+    assert "No engine named Ledgerline for this category question in 2 tries." in memo
+    assert "**Get ledgerline.example cited when people ask about Ledgerline.**" in memo
+    assert "Nothing urgent" not in memo

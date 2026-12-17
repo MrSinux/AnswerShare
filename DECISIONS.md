@@ -116,7 +116,11 @@ the machine.
 
 The "what to do Monday" memo is assembled from the report by fixed rules: the sources
 cited in answers that named a rival but not you, the questions where rivals are named
-and you never are, the questions you win only sometimes, and near misses. Every sentence
+and you never are, questions about you where your own site is never cited, the questions
+you win only sometimes, and near misses. When no tracked rival is named at all, which
+happens in real markets full of brands you didn't list, the first two rules fall back to
+every answer that leaves you out, so the memo never says "nothing urgent" to a brand at
+zero. Every sentence
 traces back to a number. An AI-written summary would read more smoothly, but it could
 also state things the data doesn't support.
 

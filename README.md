@@ -156,7 +156,7 @@ kind = "daily"                   # or "snapshot" for exports of 28-day totals
 > 2. **Make "Which payroll and HR app should a 20-person startup in Kuala Lumpur use?" a sure thing.** Gemini names Ledgerline in 2 of 3 tries. You're close; strengthen the page it should cite.
 > 3. **Claude read https://ledgerline.example/compare/paynest but didn't cite it** for "What is the best payroll software for a small business in Malaysia?" in 2 of 3 tries. Put the direct answer near the top of that page.
 
-Shortened; the full memo is in [`examples/demo/memo.md`](examples/demo/memo.md). The to-do list has up to six items, each drawn from one rule: sources cited in answers you're missing from, questions where rivals are named and you never are, questions you win only sometimes, and pages an engine read but didn't cite.
+Shortened; the full memo is in [`examples/demo/memo.md`](examples/demo/memo.md). The to-do list has up to six items, each drawn from one rule: sources cited in answers that named a rival but not you, questions where rivals are named and you never are, questions about you where your own site is never cited, questions you win only sometimes, and pages an engine read but didn't cite. If no tracked rival is named at all, the first two rules fall back to every answer that leaves you out.
 
 ## The numbers, defined
 

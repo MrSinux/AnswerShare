@@ -304,7 +304,7 @@
     $("project-name").textContent = P.name;
     $("project-desc").textContent = P.description || "";
     $("run-line").textContent = latest
-      ? `Latest run ${fmtDate(latest.date)} · ${D.runs.length} runs · ${latest.answers} answers · ${P.samples} tries per question`
+      ? `Latest run ${fmtDate(latest.date)} · ${D.runs.length} ${D.runs.length === 1 ? "run" : "runs"} · ${latest.answers} answers · ${P.samples} tries per question`
       : "No runs yet";
     $("demo-banner").hidden = !D.demo;
     $("generated").textContent = `Built ${D.generated_at.slice(0, 10)} by AnswerShare.`;
@@ -344,13 +344,15 @@
     const rivals = RIVALS.map((r) => [r, D.metrics[e][r]]).sort((a, b) => b[1].mention.rate - a[1].mention.rate);
     const bl = $("bottom-line");
     bl.textContent = "";
-    if (rivals.length) {
+    if (rivals.length && rivals[0][1].mention.rate === 0) {
+      bl.append(el("p", { class: "bottom-line", text: "None of your tracked rivals is named in these answers either." }));
+    } else if (rivals.length) {
       const [name, rm] = rivals[0];
-      const gap = rm.mention.rate - m.mention.rate;
+      const gap = Math.round((rm.mention.rate - m.mention.rate) * 100);
       bl.append(el("p", { class: "bottom-line" },
         el("strong", { text: name }),
         ` is named in ${pct(rm.mention.rate)} (${margin(rm.mention)}) of the same answers, `,
-        gap > 0 ? `${Math.round(gap * 100)} points ahead of ${BRAND}.` : `${Math.round(-gap * 100)} points behind ${BRAND}.`));
+        gap > 0 ? `${gap} points ahead of ${BRAND}.` : gap < 0 ? `${-gap} points behind ${BRAND}.` : `level with ${BRAND}.`));
     }
     const action = firstAction();
     if (action) {
@@ -463,28 +465,43 @@
   }
 
   function renderSources() {
-    const counts = new Map();
     const brandDomains = [P.brand, ...P.rivals].flatMap((b) => b.domains);
-    for (const a of D.answers || []) {
-      if (!engines().includes(a.engine)) continue;
-      const gap = !a.hits[BRAND].mentioned && RIVALS.some((r) => a.hits[r].mentioned);
-      if (!gap) continue;
-      const seen = new Set();
-      for (const src of a.sources) {
-        const h = src.domain || host(src.url);
-        if (!h || seen.has(h) || ownsDomain(h, brandDomains)) continue;
-        seen.add(h);
-        const c = counts.get(h) || { n: 0, urls: new Map() };
-        c.n += 1;
-        c.urls.set(src.url, (c.urls.get(src.url) || 0) + 1);
-        counts.set(h, c);
+    const namesBrand = new Map(P.questions.map((q) => [q.id, q.names_brand]));
+    const answers = (D.answers || []).filter((a) => engines().includes(a.engine));
+    const tally = (keep) => {
+      const counts = new Map();
+      for (const a of answers) {
+        if (!keep(a)) continue;
+        const seen = new Set();
+        for (const src of a.sources) {
+          const h = src.domain || host(src.url);
+          if (!h || seen.has(h) || ownsDomain(h, brandDomains)) continue;
+          seen.add(h);
+          const c = counts.get(h) || { n: 0, urls: new Map() };
+          c.n += 1;
+          c.urls.set(src.url, (c.urls.get(src.url) || 0) + 1);
+          counts.set(h, c);
+        }
       }
+      return [...counts.entries()].sort((a, b) => b[1].n - a[1].n).slice(0, 6);
+    };
+    let why = `named a rival but not ${BRAND}`;
+    let list = tally((a) => !a.hits[BRAND].mentioned && RIVALS.some((r) => a.hits[r].mentioned));
+    const anyRival = answers.some((a) => RIVALS.some((r) => a.hits[r].mentioned));
+    if (!list.length && !anyRival) {
+      // No tracked rival was named anywhere: show the sources of answers that left you out.
+      why = `didn't name ${BRAND}`;
+      list = tally((a) => !a.hits[BRAND].mentioned && !namesBrand.get(a.question));
     }
-    const list = [...counts.entries()].sort((a, b) => b[1].n - a[1].n).slice(0, 6);
+    $("sources-sub").textContent = anyRival
+      ? "Sites the engines cited in answers that named a rival but not you. Getting listed there is the most direct fix."
+      : "No tracked rival was named, so these are the sites cited in answers that didn't name you. Getting listed there is the most direct fix.";
     const target = $("sources");
     target.textContent = "";
     if (!list.length) {
-      target.append(el("p", { class: "sub", text: `No gaps: every answer that named a rival also named ${BRAND}.` }));
+      target.append(el("p", { class: "sub", text: anyRival
+        ? `No gaps: every answer that named a rival also named ${BRAND}.`
+        : `Every answer named ${BRAND}, or cited no other site.` }));
       return;
     }
     const max = list[0][1].n;
@@ -494,7 +511,7 @@
       wrap.append(el("div", { class: "meter-row" },
         el("div", { class: "m-name", text: domain }),
         el("div", { class: "m-fig", text: `${c.n} answers` }),
-        el("div", { class: "meter-track", role: "img", "aria-label": `${domain}: cited in ${c.n} answers that named a rival but not you` },
+        el("div", { class: "meter-track", role: "img", "aria-label": `${domain}: cited in ${c.n} answers that ${why}` },
           el("div", { class: "meter-fill", style: `width:${(100 * c.n) / max}%` })),
         el("div", { class: "m-url", text: topUrl })));
     }
