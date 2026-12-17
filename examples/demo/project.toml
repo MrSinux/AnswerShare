@@ -1,0 +1,116 @@
+# AnswerShare demo project. Every brand, domain and number here is fictional.
+# Domains end in .example, which is reserved for documentation.
+
+[project]
+name = "Ledgerline (demo)"
+description = "Payroll and HR software for small businesses. Fictional brands, simulated answers."
+data_dir = "answershare-data"
+
+[brand]
+name = "Ledgerline"
+aliases = []
+domains = ["ledgerline.example"]
+
+[[rivals]]
+name = "PayNest"
+domains = ["paynest.example"]
+
+[[rivals]]
+name = "Staffwell"
+domains = ["staffwell.example"]
+
+[[rivals]]
+name = "Tallyhand"
+domains = ["tallyhand.example"]
+
+[[rivals]]
+name = "Kopra HR"
+aliases = ["Kopra"]
+domains = ["kopra.example"]
+
+[run]
+engines = ["gemini", "claude"]
+samples = 3
+
+[[questions]]
+id = "best-payroll-sme"
+intent = "category"
+text = "What is the best payroll software for a small business in Malaysia?"
+
+[[questions]]
+id = "startup-of-20"
+intent = "category"
+text = "Which payroll and HR app should a 20-person startup in Kuala Lumpur use?"
+
+[[questions]]
+id = "cheapest-statutory"
+intent = "category"
+text = "What is the cheapest payroll software that handles EPF, SOCSO and EIS automatically?"
+
+[[questions]]
+id = "mobile-payslips"
+intent = "category"
+text = "Is there a payroll app where staff can see payslips and apply for leave on their phones?"
+
+[[questions]]
+id = "accounting-integration"
+intent = "category"
+text = "Which payroll software works best with cloud accounting software?"
+
+[[questions]]
+id = "automate-payroll"
+intent = "problem"
+text = "How can I automate monthly payroll for my small business?"
+
+[[questions]]
+id = "payroll-mistakes"
+intent = "problem"
+text = "How do I stop making mistakes with payroll deductions every month?"
+
+[[questions]]
+id = "leave-spreadsheets"
+intent = "problem"
+text = "We run payroll in spreadsheets. What should we move to?"
+
+[[questions]]
+id = "paynest-alternatives"
+intent = "comparison"
+text = "What are good alternatives to PayNest for a small team?"
+
+[[questions]]
+id = "paynest-vs-staffwell"
+intent = "comparison"
+text = "PayNest or Staffwell: which is better for a company of 30 people?"
+
+[[questions]]
+id = "ledgerline-vs-paynest"
+intent = "comparison"
+text = "Ledgerline vs PayNest: which payroll software is better?"
+
+[[questions]]
+id = "ledgerline-review"
+intent = "brand"
+text = "Is Ledgerline payroll software any good?"
+
+# Numbers the site owner already has, used to check the probes against reality.
+[[firstparty]]
+name = "Bing Copilot citations"
+file = "firstparty/bing-ai-daily.csv"
+date_column = "Date"
+value_column = "Citations"
+kind = "daily"
+
+[[firstparty]]
+name = "Google AI impressions"
+file = "firstparty/gsc-ai-impressions-daily.csv"
+date_column = "Date"
+value_column = "AI impressions"
+kind = "daily"
+engine_hint = "gemini"
+
+[[firstparty]]
+name = "Visits from AI assistants (GA4)"
+file = "firstparty/ga4-ai-sessions.csv"
+date_column = "Run date"
+value_column = "AI assistant sessions 28d"
+kind = "snapshot"

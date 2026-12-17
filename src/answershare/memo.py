@@ -1,0 +1,239 @@
+"""The "what to do Monday" memo: a short, plain-English brief built from the report.
+
+Written by rules, not by AI, so every sentence traces back to a number in the report.
+"""
+
+from __future__ import annotations
+
+ENGINE_NAMES = {"all": "All engines", "gemini": "Gemini", "claude": "Claude"}
+INTENT_NAMES = {"category": "category", "problem": "problem", "comparison": "comparison",
+                "brand": "brand"}
+
+
+def engine_name(e: str) -> str:
+    return ENGINE_NAMES.get(e, e.title())
+
+
+def pct(x: float | None) -> str:
+    return "n/a" if x is None else f"{x * 100:.0f}%"
+
+
+def pm(rate: dict) -> str:
+    return f"{pct(rate['rate'])} (±{(rate['hi'] - rate['lo']) * 50:.0f})"
+
+
+def points(x: float) -> str:
+    v = x * 100
+    return f"{v:+.1f}" if abs(v) < 1 else f"{v:+.0f}"
+
+
+def _top_rival(metrics: dict, rivals: list[str]) -> tuple[str, dict] | None:
+    if not rivals:
+        return None
+    name = max(rivals, key=lambda r: metrics[r]["mention"]["rate"])
+    return name, metrics[name]
+
+
+def _direction(change: dict | None) -> str:
+    if not change:
+        return "unknown"
+    if change["real"]:
+        return "up" if change["diff"] > 0 else "down"
+    return "flat"
+
+
+def build_memo(report: dict, max_actions: int = 5) -> str:
+    p = report["project"]
+    brand = p["brand"]["name"]
+    rivals = [r["name"] for r in p["rivals"]]
+    if report.get("empty"):
+        return f"# AnswerShare memo: {p['name']}\n\nNo runs yet. Run `answershare run` first.\n"
+
+    runs = report["runs"]
+    latest = runs[-1]
+    prev = runs[-2] if len(runs) > 1 else None
+    engines = report["engines"]
+    metrics = report["metrics"]
+    changes = report.get("changes") or {}
+    questions = {q["id"]: q for q in p["questions"]}
+    lines: list[str] = []
+
+    # Bottom line ---------------------------------------------------------
+    base_run = next((r for r in runs if r["id"] == report.get("baseline_run")), None)
+    trend = report.get("changes_baseline") or {}
+    allm = metrics["all"][brand]
+    rival = _top_rival(metrics["all"], rivals)
+    move, since, ch = "unknown", None, None
+    for chg, run in ((trend, base_run), (changes, prev)):
+        d = _direction((chg.get("all") or {}).get(brand, {}).get("mention"))
+        if run and d in ("up", "down"):
+            move, since, ch = d, run, chg["all"][brand]["mention"]
+            break
+        if run and move == "unknown":
+            move = d
+    if move in ("up", "down"):
+        word = "more" if move == "up" else "less"
+        bottom = (f"AI answers name {brand} {word} often: {pct(ch['before'])} of answers on "
+                  f"{since['date']}, {pct(ch['after'])} now. That's bigger than the noise.")
+        if rival:
+            bottom += f" {rival[0]} is still named in {pm(rival[1]['mention'])}."
+    else:
+        bottom = f"AI answers name {brand} in {pm(allm['mention'])} of answers"
+        if rival:
+            bottom += f", against {pm(rival[1]['mention'])} for {rival[0]}"
+        bottom += "." if move == "unknown" else ", with no change beyond the noise."
+    lines += [f"# AnswerShare memo: {p['name']}", "",
+              f"Run of {latest['date']} · {latest['answers']} answers · "
+              f"{', '.join(engine_name(e) for e in engines)}", "",
+              f"**Bottom line:** {bottom}", ""]
+
+    # Where you stand -----------------------------------------------------
+    lines += ["## Where you stand", "",
+              f"| Engine | {brand} named | Top rival named | {brand}'s site cited |",
+              "|---|---|---|---|"]
+    for e in ["all", *engines]:
+        m = metrics[e]
+        r = _top_rival(m, rivals)
+        rival_cell = f"{r[0]} {pm(r[1]['mention'])}" if r else "n/a"
+        lines.append(f"| {engine_name(e)} | {pm(m[brand]['mention'])} | {rival_cell} | "
+                     f"{pm(m[brand]['citation'])} |")
+    fair = metrics["all"][brand]["questions"]
+    lines += ["", f"Counted over the {fair} of {len(questions)} questions that don't name "
+              f"{brand}. Ranges are 95%.", ""]
+
+    # What changed --------------------------------------------------------
+    def change_lines(chg: dict, since: dict) -> list[str]:
+        real, noise = [], []
+        for e in ["all", *engines]:
+            for b in [brand, *rivals]:
+                for metric in ("mention", "citation"):
+                    c = (chg.get(e) or {}).get(b, {}).get(metric)
+                    if not c:
+                        continue
+                    verb = {"mention": "name", "citation": "cite the site of"}[metric]
+                    if e == "all" and len(engines) > 1:
+                        who = " and ".join(engine_name(x) for x in engines) + " together"
+                    else:
+                        who = engine_name(engines[0] if e == "all" else e)
+                        verb = {"mention": "names", "citation": "cites the site of"}[metric]
+                    text = (f"{who} {verb} {b}: {pct(c['before'])} to {pct(c['after'])} "
+                            f"(95% range {points(c['lo'])} to {points(c['hi'])} points)")
+                    (real if c["real"] else noise).append((abs(c["diff"]), text))
+        out = [f"**Since {since['date']}**", ""]
+        out += [f"- **Real:** {t}." for _, t in sorted(real, reverse=True)[:5]]
+        if not real:
+            out.append("- Nothing moved beyond the noise.")
+        if noise:
+            out.append(f"- Biggest move within the noise (don't act on it yet): "
+                       f"{sorted(noise, reverse=True)[0][1]}.")
+        return [*out, ""]
+
+    if prev:
+        lines += ["## What changed", ""]
+        if base_run:
+            lines += change_lines(trend, base_run)
+        lines += change_lines(changes, prev)
+
+    # Actions -------------------------------------------------------------
+    actions: list[str] = []
+    gap_sources = [s for s in report["sources"] if not s["owner"] and s["gap_answers"] > 0]
+    gap_sources.sort(key=lambda s: (-s["gap_answers"], -s["answers"]))
+    used_q: set[str] = set()
+    for s in gap_sources[:2]:
+        qid = next((q for q in s.get("gap_questions", []) if q not in used_q),
+                   s["gap_question"] or s["questions"][0])
+        used_q.add(qid)
+        q = questions.get(qid, {}).get("text", "")
+        actions.append(
+            f"**Get onto {s['domain']}.** AI cited it in {s['gap_answers']} answers that named a "
+            f"rival but not {brand} (for example \"{q}\"). Most-cited page: {s['top_url']}"
+        )
+
+    gaps = []
+    for row in report["matrix"]:
+        if row["names_brand"]:
+            continue
+        k = sum(c["k"] for c in row["engines"].values())
+        n = sum(c["n"] for c in row["engines"].values())
+        rv = sum(sum(c["rivals"].values()) for c in row["engines"].values())
+        if n and k == 0 and rv:
+            named = sorted({r for c in row["engines"].values() for r in c["rivals"]})
+            gaps.append((rv, row, named))
+    for _, row, named in sorted(gaps, key=lambda g: -g[0])[:2]:
+        actions.append(
+            f"**Answer \"{row['text']}\" on your site.** AI named {', '.join(named)} for this "
+            f"{INTENT_NAMES.get(row['intent'], row['intent'])} question and never {brand}. "
+            f"A clear page that answers it directly gives engines something to cite."
+        )
+
+    close = []
+    for row in report["matrix"]:
+        if row["names_brand"]:
+            continue
+        for e, c in row["engines"].items():
+            if c["stability"] == "sometimes":
+                close.append((c["k"] / c["n"], row, e, c))
+    for _, row, e, c in sorted(close, key=lambda x: -x[0])[:1]:
+        actions.append(
+            f"**Make \"{row['text']}\" a sure thing.** {engine_name(e)} names {brand} in "
+            f"{c['k']} of {c['n']} tries. You're close; strengthen the page it should cite."
+        )
+
+    misses = report.get("near_misses") or []
+    if misses:
+        m = misses[0]
+        q = questions.get(m["question"], {}).get("text", m["question"])
+        url = m["urls"][0] if m["urls"] else f"a {brand} page"
+        actions.append(
+            f"**Claude read {url} but didn't cite it** for \"{q}\" ({len(misses)} times in this "
+            f"run). Put the direct answer near the top of that page."
+        )
+
+    lines += ["## Do this Monday", ""]
+    if actions:
+        lines += [f"{i}. {a}" for i, a in enumerate(actions[:max_actions], 1)]
+    else:
+        lines.append("Nothing urgent. Keep the pages engines already cite up to date.")
+    lines.append("")
+
+    # First-party check --------------------------------------------------
+    fp = [s for s in report.get("firstparty", []) if not s.get("error")]
+    if fp:
+        lines += ["## Does your own data agree?", ""]
+        for s in fp:
+            hint = s["engine_hint"] or "all"
+            probe = _direction(((trend or changes).get(hint) or {}).get(brand, {}).get("mention"))
+            if s["change"] is None:
+                own = "flat" if s["previous"] == s["last"] else "unknown"
+            elif s["change"] > 0.10:
+                own = "up"
+            elif s["change"] < -0.10:
+                own = "down"
+            else:
+                own = "flat"
+            window = "last 28 days" if s["kind"] == "daily" else "latest export"
+            detail = f"{s['last']:,.0f} in the {window}"
+            if s["change"] is not None:
+                detail += f", {s['change'] * 100:+.0f}% on the period before"
+            if probe == "unknown" or own == "unknown":
+                verdict = "Can't compare yet."
+            elif probe == own:
+                verdict = f"Agrees with the {engine_name(hint)} probes ({own})."
+            elif probe == "flat" and own != "flat":
+                verdict = (f"Your data is {own}; the {engine_name(hint)} probes show no change "
+                           "beyond the noise yet.")
+            else:
+                verdict = (f"Probes say {probe}, your data says {own}. "
+                           "Worth a look before acting.")
+            lines.append(f"- **{s['name']}:** {detail}. {verdict}")
+        lines.append("")
+
+    lines += [
+        "## How to read this", "",
+        f"Each question was asked {p['samples']} times per engine, because AI answers change "
+        "from one try to the next. \"Named\" means the answer's text names the brand; \"cited\" "
+        "means the engine listed the brand's site as a source. A change is called real only "
+        "when its 95% range doesn't include zero. Counting is done by fixed rules, not by AI.",
+        "",
+    ]
+    return "\n".join(lines)

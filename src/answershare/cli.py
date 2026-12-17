@@ -1,0 +1,213 @@
+"""Command line: answershare init | check | run | report | memo | site | demo."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from importlib import resources
+from pathlib import Path
+
+from . import __version__
+from .config import ConfigError, load_project
+from .engines import EngineUnavailable, make_engine
+from .memo import build_memo, engine_name, pm
+from .report import build_report
+from .store import Store
+
+DEFAULT_PROJECT = "answershare.toml"
+
+
+def _project(args):
+    return load_project(args.project)
+
+
+def cmd_init(args) -> int:
+    target = Path(args.project)
+    if target.exists():
+        print(f"{target} already exists; not overwriting it.")
+        return 1
+    text = resources.files("answershare").joinpath("templates/starter_project.toml")
+    target.write_text(text.read_text(encoding="utf-8"), encoding="utf-8")
+    print(f"Wrote {target}. Fill in your brand, rivals and questions, then run: answershare check")
+    return 0
+
+
+def _engines(project, names):
+    engines, problems = {}, {}
+    for name in names:
+        try:
+            engine = make_engine(name, project.engine_options.get(name, {}))
+            detail = engine.check()
+            engines[name] = engine
+            print(f"  {engine_name(name):7} ready: {detail}")
+        except EngineUnavailable as e:
+            problems[name] = str(e)
+            print(f"  {engine_name(name):7} not ready: {e}")
+    return engines, problems
+
+
+def cmd_check(args) -> int:
+    project = _project(args)
+    print(f"{project.name}: {len(project.questions)} questions, brand {project.brand.name}, "
+          f"{len(project.rivals)} rivals")
+    _, problems = _engines(project, project.engines)
+    return 1 if problems else 0
+
+
+def cmd_run(args) -> int:
+    project = _project(args)
+    names = tuple(args.engines.split(",")) if args.engines else project.engines
+    samples = args.samples or project.samples
+    questions = project.questions
+    if args.questions:
+        wanted = args.questions.split(",")
+        questions = tuple(project.question(q) for q in wanted)
+    calls = len(questions) * samples
+    print(f"{project.name}: {len(questions)} questions x {samples} samples")
+    engines, _ = _engines(project, names)
+    if not engines:
+        print("No engine is ready, so nothing was asked.")
+        return 1
+    for name in engines:
+        cost = {"gemini": "free tier, $0", "claude": "uses your Claude plan, $0 extra"}.get(name, "")
+        print(f"  {engine_name(name)}: {calls} calls ({cost})")
+    if not args.yes:
+        reply = input("Go ahead? [y/N] ").strip().lower()
+        if reply not in ("y", "yes"):
+            print("Cancelled.")
+            return 1
+    with Store(project.db_path) as store:
+        run_id = run_questions(project, store, engines, samples=samples, questions=questions,
+                               label=args.label or "", resume_run_id=args.resume)
+    print(f"Run {run_id} saved to {project.db_path}")
+    return 0
+
+
+def run_questions(*a, **k):
+    from .runner import run
+
+    return run(*a, **k)
+
+
+def cmd_report(args) -> int:
+    project = _project(args)
+    with Store(project.db_path) as store:
+        report = build_report(project, store, include_answers=False)
+    if report.get("empty"):
+        print("No runs yet.")
+        return 1
+    if args.json:
+        print(json.dumps(report, indent=2))
+        return 0
+    brands = [project.brand.name, *[r.name for r in project.rivals]]
+    run = report["runs"][-1]
+    print(f"{project.name} · run of {run['date']} · {run['answers']} answers\n")
+    width = max(len(b) for b in brands) + 2
+    for e in ["all", *report["engines"]]:
+        print(f"{engine_name(e)}")
+        print(f"  {'brand':{width}} {'named':>14} {'site cited':>14} {'named first':>14}")
+        for b in brands:
+            m = report["metrics"][e][b]
+            print(f"  {b:{width}} {pm(m['mention']):>14} {pm(m['citation']):>14} "
+                  f"{pm(m['top']):>14}")
+        print()
+    return 0
+
+
+def cmd_memo(args) -> int:
+    project = _project(args)
+    with Store(project.db_path) as store:
+        memo = build_memo(build_report(project, store, include_answers=False))
+    if args.out:
+        Path(args.out).write_text(memo, encoding="utf-8")
+        print(f"Wrote {args.out}")
+    else:
+        sys.stdout.write(memo)
+    return 0
+
+
+def cmd_site(args) -> int:
+    from .site import build_site
+
+    project = _project(args)
+    out = build_site(project, Path(args.out), demo=args.demo)
+    print(f"Dashboard written to {out}. Open index.html in a browser.")
+    return 0
+
+
+def cmd_demo(args) -> int:
+    from .demo import build_demo
+    from .site import build_site
+
+    folder = Path(args.folder)
+    print(f"Building the synthetic demo in {folder}")
+    project = build_demo(folder)
+    with Store(project.db_path) as store:
+        memo = build_memo(build_report(project, store, include_answers=False))
+    (folder / "memo.md").write_text(memo, encoding="utf-8")
+    if args.site:
+        build_site(project, Path(args.site), demo=True)
+        print(f"Dashboard written to {args.site}")
+    print(f"Memo written to {folder / 'memo.md'}")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="answershare",
+        description="Track how often AI answer engines name and cite your brand.",
+    )
+    parser.add_argument("--version", action="version", version=f"answershare {__version__}")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    def with_project(p):
+        p.add_argument("-p", "--project", default=DEFAULT_PROJECT,
+                       help=f"project file (default {DEFAULT_PROJECT})")
+        return p
+
+    with_project(sub.add_parser("init", help="write a starter project file")).set_defaults(
+        func=cmd_init)
+    with_project(sub.add_parser("check", help="check engines are ready, without asking anything")
+                 ).set_defaults(func=cmd_check)
+
+    p = with_project(sub.add_parser("run", help="ask the questions and store the answers"))
+    p.add_argument("--engines", help="comma-separated, e.g. gemini,claude")
+    p.add_argument("--samples", type=int, help="times to ask each question per engine")
+    p.add_argument("--questions", help="comma-separated question ids (default: all)")
+    p.add_argument("--label", help="a note saved with the run")
+    p.add_argument("--resume", type=int, metavar="RUN_ID", help="fill in what a run missed")
+    p.add_argument("-y", "--yes", action="store_true", help="don't ask for confirmation")
+    p.set_defaults(func=cmd_run)
+
+    p = with_project(sub.add_parser("report", help="print the latest numbers"))
+    p.add_argument("--json", action="store_true", help="print the full report as JSON")
+    p.set_defaults(func=cmd_report)
+
+    p = with_project(sub.add_parser("memo", help="write the 'what to do Monday' memo"))
+    p.add_argument("-o", "--out", help="write to a file instead of the screen")
+    p.set_defaults(func=cmd_memo)
+
+    p = with_project(sub.add_parser("site", help="build the static dashboard"))
+    p.add_argument("-o", "--out", default="site-build", help="output folder")
+    p.add_argument("--demo", action="store_true", help="show the synthetic-data banner")
+    p.set_defaults(func=cmd_site)
+
+    p = sub.add_parser("demo", help="build the synthetic demo (no engines, no keys)")
+    p.add_argument("folder", nargs="?", default="examples/demo")
+    p.add_argument("--site", help="also build the dashboard into this folder")
+    p.set_defaults(func=cmd_demo)
+
+    args = parser.parse_args(argv)
+    try:
+        return args.func(args)
+    except ConfigError as e:
+        print(f"Project file problem: {e}", file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        print("\nStopped. Answers so far are saved; use --resume to finish the run.")
+        return 130
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

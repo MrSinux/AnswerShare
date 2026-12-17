@@ -1,0 +1,301 @@
+"""Turn stored answers into the numbers the dashboard and the memo show.
+
+Everything is recomputed from the raw answers, so the numbers always match the current
+brand names, aliases and domains in the project file.
+
+Key rule: a brand's rates only count questions that don't already name that brand.
+"Is Ledgerline any good?" will always mention Ledgerline; that tells you nothing about
+whether AI recommends it unprompted.
+"""
+
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+from datetime import UTC, datetime
+
+from . import firstparty, stats
+from .config import Project
+from .detect import BrandHit, mention_offsets, score_answer, source_host
+from .models import Answer, Run
+from .store import Store
+
+ALL = "all"
+
+
+def _date(iso: str) -> str:
+    return (iso or "")[:10]
+
+
+class Scored:
+    """Answers of one run with their per-brand hits."""
+
+    def __init__(self, project: Project, answers: list[Answer]):
+        self.project = project
+        self.answers = answers
+        self.hits: list[dict[str, BrandHit]] = [score_answer(a, project.brands) for a in answers]
+
+    def engines(self) -> list[str]:
+        return sorted({a.engine for a in self.answers})
+
+    def groups(self, brand: str, engine: str, metric: str, unprompted: dict) -> dict:
+        """{question_id: (hits, answers)} over questions that don't name the brand."""
+        out: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+        for a, h in zip(self.answers, self.hits, strict=True):
+            if engine != ALL and a.engine != engine:
+                continue
+            if brand not in unprompted[a.question_id]:
+                continue
+            hit = h[brand]
+            value = {
+                "mention": hit.mentioned,
+                "citation": hit.cited,
+                "top": hit.position == 1,
+            }[metric]
+            out[a.question_id][0] += int(value)
+            out[a.question_id][1] += 1
+        return {q: (k, n) for q, (k, n) in out.items()}
+
+
+def unprompted_map(project: Project) -> dict[str, set[str]]:
+    """For each question, the brands it does NOT name (the ones it can fairly test)."""
+    names = {b.name for b in project.brands}
+    return {
+        q.id: names - set(mention_offsets(q.text, project.brands)) for q in project.questions
+    }
+
+
+def _metrics(scored: Scored, project: Project, unprompted: dict, seed: int) -> dict:
+    out: dict[str, dict] = {}
+    open_questions = {q for q, free in unprompted.items() if free == {b.name for b in project.brands}}
+    for engine in [ALL, *scored.engines()]:
+        per_brand = {}
+        voice_counts = Counter()
+        for a, h in zip(scored.answers, scored.hits, strict=True):
+            if (engine == ALL or a.engine == engine) and a.question_id in open_questions:
+                for b, hit in h.items():
+                    voice_counts[b] += int(hit.mentioned)
+        voice_total = sum(voice_counts.values())
+        for i, b in enumerate(project.brands):
+            row = {}
+            for j, metric in enumerate(("mention", "citation", "top")):
+                g = scored.groups(b.name, engine, metric, unprompted)
+                row[metric] = stats.rate(list(g.values()), seed=seed + 31 * i + 7 * j).as_dict()
+            row["voice"] = voice_counts[b.name] / voice_total if voice_total else 0.0
+            row["questions"] = sum(1 for q in unprompted if b.name in unprompted[q])
+            per_brand[b.name] = row
+        out[engine] = per_brand
+    return out
+
+
+def _matrix(scored: Scored, project: Project, unprompted: dict) -> list[dict]:
+    focus = project.brand.name
+    rows = []
+    for q in project.questions:
+        row = {
+            "id": q.id,
+            "text": q.text,
+            "intent": q.intent,
+            "names_brand": focus not in unprompted[q.id],
+            "engines": {},
+        }
+        for engine in scored.engines():
+            k = n = cited = 0
+            rivals: Counter = Counter()
+            for a, h in zip(scored.answers, scored.hits, strict=True):
+                if a.question_id != q.id or a.engine != engine:
+                    continue
+                n += 1
+                k += int(h[focus].mentioned)
+                cited += int(h[focus].cited)
+                for r in project.rivals:
+                    rivals[r.name] += int(h[r.name].mentioned)
+            if n:
+                row["engines"][engine] = {
+                    "k": k,
+                    "n": n,
+                    "cited": cited,
+                    "stability": stats.stability(k, n),
+                    "rivals": {r: c for r, c in rivals.most_common() if c},
+                }
+        rows.append(row)
+    return rows
+
+
+def _sources(scored: Scored, project: Project) -> list[dict]:
+    focus = project.brand.name
+    owner_of = {}
+    by_domain: dict[str, dict] = {}
+    for a, h in zip(scored.answers, scored.hits, strict=True):
+        gap = not h[focus].mentioned and any(h[r.name].mentioned for r in project.rivals)
+        hosts_seen = set()
+        for s in a.sources:
+            host = source_host(s)
+            if not host or host in hosts_seen:
+                continue
+            hosts_seen.add(host)
+            d = by_domain.setdefault(
+                host,
+                {"domain": host, "answers": 0, "gap_answers": 0, "urls": Counter(),
+                 "questions": set(), "engines": set(), "gap_q": Counter()},
+            )
+            d["answers"] += 1
+            d["gap_answers"] += int(gap)
+            if gap:
+                d["gap_q"][a.question_id] += 1
+            d["urls"][s.url] += 1
+            d["questions"].add(a.question_id)
+            d["engines"].add(a.engine)
+        for b in project.brands:
+            for dom in b.domains:
+                owner_of[dom] = b.name
+    total = len(scored.answers) or 1
+    out = []
+    for host, d in by_domain.items():
+        owner = next((owner_of[o] for o in owner_of if host == o or host.endswith("." + o)), None)
+        out.append(
+            {
+                "domain": host,
+                "answers": d["answers"],
+                "share": d["answers"] / total,
+                "gap_answers": d["gap_answers"],
+                "owner": owner,
+                "top_url": d["urls"].most_common(1)[0][0],
+                "questions": sorted(d["questions"]),
+                "gap_question": d["gap_q"].most_common(1)[0][0] if d["gap_q"] else None,
+                "gap_questions": [q for q, _ in d["gap_q"].most_common()],
+                "engines": sorted(d["engines"]),
+            }
+        )
+    out.sort(key=lambda d: (-d["answers"], d["domain"]))
+    return out
+
+
+def _near_misses(scored: Scored, project: Project) -> list[dict]:
+    focus = project.brand.name
+    out = []
+    for a, h in zip(scored.answers, scored.hits, strict=True):
+        if h[focus].retrieved:
+            urls = [s.url for s in a.retrieved
+                    if any(source_host(s) == d or source_host(s).endswith("." + d)
+                           for d in project.brand.domains)]
+            out.append({"question": a.question_id, "engine": a.engine, "sample": a.sample,
+                        "urls": urls[:3]})
+    return out
+
+
+def _answers(scored: Scored) -> list[dict]:
+    out = []
+    for a, h in zip(scored.answers, scored.hits, strict=True):
+        out.append(
+            {
+                "question": a.question_id,
+                "engine": a.engine,
+                "sample": a.sample,
+                "model": a.model,
+                "text": a.text,
+                "sources": [{"url": s.url, "title": s.title, "domain": source_host(s)}
+                            for s in a.sources],
+                "queries": a.search_queries,
+                "hits": {b: {"mentioned": x.mentioned, "position": x.position, "cited": x.cited}
+                         for b, x in h.items()},
+            }
+        )
+    return out
+
+
+def _changes(project: Project, before: Scored, after: Scored, engines: list[str],
+             unprompted: dict, seed: int) -> dict:
+    out: dict = {}
+    for e in [ALL, *engines]:
+        out[e] = {}
+        for i, b in enumerate(project.brands):
+            row = {}
+            for metric in ("mention", "citation"):
+                ch = stats.change(
+                    before.groups(b.name, e, metric, unprompted),
+                    after.groups(b.name, e, metric, unprompted),
+                    seed=seed * 13 + i,
+                )
+                row[metric] = ch.as_dict() if ch else None
+            out[e][b.name] = row
+    return out
+
+
+def _baseline(runs: list[Run], days: int = 28) -> Run | None:
+    """The run closest to four weeks before the latest one, to line up with the 28-day
+    windows that first-party tools report. None if there are fewer than three runs."""
+    if len(runs) < 3:
+        return None
+    latest = datetime.fromisoformat(runs[-1].started_at)
+    earlier = runs[:-2]
+    return min(earlier, key=lambda r: abs((latest - datetime.fromisoformat(r.started_at)).days - days))
+
+
+def build_report(project: Project, store: Store, include_answers: bool = True) -> dict:
+    runs: list[Run] = [r for r in store.runs() if store.answers(r.id)]
+    unprompted = unprompted_map(project)
+    base = {
+        "project": {
+            "name": project.name,
+            "description": project.description,
+            "brand": {"name": project.brand.name, "terms": list(project.brand.terms),
+                      "domains": list(project.brand.domains)},
+            "rivals": [{"name": r.name, "terms": list(r.terms), "domains": list(r.domains)}
+                       for r in project.rivals],
+            "questions": [{"id": q.id, "text": q.text, "intent": q.intent,
+                           "names_brand": project.brand.name not in unprompted[q.id]}
+                          for q in project.questions],
+            "samples": project.samples,
+        },
+        "generated_at": datetime.now(UTC).replace(microsecond=0).isoformat(),
+        "runs": [],
+    }
+    if not runs:
+        base["empty"] = True
+        return base
+
+    scored_runs = {r.id: Scored(project, store.answers(r.id)) for r in runs}
+    base["runs"] = [
+        {"id": r.id, "date": _date(r.started_at), "label": r.label,
+         "engines": scored_runs[r.id].engines(), "answers": len(scored_runs[r.id].answers),
+         "errors": len(store.answers(r.id, include_errors=True)) - len(scored_runs[r.id].answers)}
+        for r in runs
+    ]
+    latest = runs[-1]
+    previous = runs[-2] if len(runs) > 1 else None
+    s_latest = scored_runs[latest.id]
+    found = s_latest.engines()
+    engines = [e for e in project.engines if e in found] + [e for e in found if e not in project.engines]
+    base["engines"] = engines
+    base["latest_run"] = latest.id
+    base["previous_run"] = previous.id if previous else None
+    base["metrics"] = _metrics(s_latest, project, unprompted, seed=latest.id)
+
+    history: dict = {e: {b.name: [] for b in project.brands} for e in [ALL, *engines]}
+    for r in runs:
+        sc = scored_runs[r.id]
+        for e in [ALL, *engines]:
+            if e != ALL and e not in sc.engines():
+                continue
+            for i, b in enumerate(project.brands):
+                m = stats.rate(list(sc.groups(b.name, e, "mention", unprompted).values()),
+                               seed=r.id * 101 + i, iters=400)
+                c = stats.rate(list(sc.groups(b.name, e, "citation", unprompted).values()),
+                               seed=r.id * 103 + i, iters=400)
+                history[e][b.name].append({"run": r.id, "date": _date(r.started_at),
+                                           "mention": m.as_dict(), "citation": c.as_dict()})
+    base["history"] = history
+
+    base["changes"] = _changes(project, scored_runs[previous.id], s_latest, engines,
+                               unprompted, latest.id) if previous else {}
+    baseline = _baseline(runs)
+    base["baseline_run"] = baseline.id if baseline else None
+    base["changes_baseline"] = _changes(project, scored_runs[baseline.id], s_latest, engines,
+                                        unprompted, latest.id + 1) if baseline else {}
+    base["matrix"] = _matrix(s_latest, project, unprompted)
+    base["sources"] = _sources(s_latest, project)
+    base["near_misses"] = _near_misses(s_latest, project)
+    base["firstparty"] = [s.as_dict() for s in firstparty.load_all(project)]
+    if include_answers:
+        base["answers"] = _answers(s_latest)
+    return base
