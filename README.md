@@ -183,7 +183,7 @@ Ten questions, three tries and two engines give ranges of roughly ±15 points. T
 | Dashboard | One HTML page, one stylesheet and plain JavaScript drawing SVG; data in `data.js` so it opens from disk |
 | Windows key storage | Credential Manager, read with `ctypes` |
 | Tooling | [uv](https://docs.astral.sh/uv/), pytest (32 tests), Ruff |
-| CI | GitHub Actions on Ubuntu (Python 3.11 and 3.14) and Windows (3.14): lint, tests, a script check of the dashboard, and a demo build |
+| CI | GitHub Actions on Ubuntu (Python 3.11 and 3.14) and Windows (3.14): lint, tests, a script check of the dashboard, a demo build, and a gitleaks scan of every commit |
 
 ## Project structure
 
