@@ -231,7 +231,7 @@ def build_demo(folder: Path, log=print) -> Project:
     project_file = folder / "project.toml"
     if not project_file.exists():
         template = resources.files("answershare").joinpath("templates/demo_project.toml")
-        project_file.write_text(template.read_text(encoding="utf-8"), encoding="utf-8")
+        project_file.write_text(template.read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
     _write_firstparty(folder / "firstparty")
     project = load_project(project_file)
     if project.data_dir.exists():

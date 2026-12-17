@@ -81,8 +81,10 @@ see, so the README says so plainly.
 
 Probes are a sample of questions. First-party numbers are what actually happened: Bing
 Webmaster Tools reports Copilot citations, Search Console reports AI impressions, GA4
-reports sessions from AI assistants. AnswerShare reads any CSV with a date and a number,
-compares the last 28 days with the 28 before, and compares that direction with the probes
+reports sessions from AI assistants. AnswerShare reads any CSV with a date and a number.
+For daily data it compares the last 28 days with the 28 before; for an export that already
+holds 28-day totals, such as a weekly history file, it compares the latest export with the
+one about four weeks earlier. Either way it then compares that direction with the probes
 over the same four weeks. When they disagree, the memo says so instead of picking one.
 
 ## 9. API answers are not the consumer apps

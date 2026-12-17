@@ -21,6 +21,8 @@ from pathlib import Path
 
 from .config import FirstPartySeries, Project
 
+SNAPSHOT_GAP_DAYS = 26
+
 
 @dataclass
 class SeriesResult:
@@ -33,6 +35,7 @@ class SeriesResult:
     last: float | None
     previous: float | None
     error: str | None = None
+    previous_through: str | None = None  # last day of the period "previous" covers
 
     @property
     def change(self) -> float | None:
@@ -50,6 +53,7 @@ class SeriesResult:
             "through": self.through,
             "last": self.last,
             "previous": self.previous,
+            "previous_through": self.previous_through,
             "change": self.change,
             "error": self.error,
         }
@@ -115,6 +119,7 @@ def load_series(spec: FirstPartySeries, root: Path) -> SeriesResult:
         last = window(through)
         has_prev = days[0] <= through - timedelta(days=55)
         previous = window(through - timedelta(days=28)) if has_prev else None
+        previous_through = (through - timedelta(days=28)).isoformat() if has_prev else None
         # Weekly totals for a small trend line.
         weekly: list[tuple[str, float]] = []
         end = through
@@ -125,8 +130,14 @@ def load_series(spec: FirstPartySeries, root: Path) -> SeriesResult:
         points = list(reversed(weekly))
     else:
         points = [(d.isoformat(), rows[d]) for d in days]
-        last = rows[days[-1]]
-        previous = rows[days[-2]] if len(days) > 1 else None
+        last = rows[through]
+        # Compare with the export about four weeks earlier, so the window lines up with
+        # the probes' four-week comparison. A few days' slack allows for a late export.
+        # With less history than that, fall back to the export just before.
+        earlier = [d for d in days[:-1] if d <= through - timedelta(days=SNAPSHOT_GAP_DAYS)]
+        prev_day = earlier[-1] if earlier else (days[-2] if len(days) > 1 else None)
+        previous = rows[prev_day] if prev_day else None
+        previous_through = prev_day.isoformat() if prev_day else None
 
     return SeriesResult(
         name=spec.name,
@@ -137,6 +148,7 @@ def load_series(spec: FirstPartySeries, root: Path) -> SeriesResult:
         through=through.isoformat(),
         last=last,
         previous=previous,
+        previous_through=previous_through,
     )
 
 

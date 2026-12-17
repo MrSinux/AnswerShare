@@ -28,7 +28,15 @@ def test_snapshot_series_and_filter(tmp_path):
     spec = FirstPartySeries("GA4", "h.csv", "Run date", "Sessions", kind="snapshot",
                             where=(("Domain", "a.com"),))
     s = load_series(spec, tmp_path)
-    assert (s.last, s.previous) == (8, 5)
+    assert (s.last, s.previous) == (8, 5)  # under four weeks of history: the export before
+
+
+def test_snapshot_compares_with_the_export_four_weeks_back(tmp_path):
+    rows = ["Run date,Sessions"] + [f"2026-01-{d:02d},{v}" for d, v in
+                                    ((1, 10), (8, 11), (15, 12), (22, 13), (29, 20))]
+    (tmp_path / "h.csv").write_text("\n".join(rows) + "\n", encoding="utf-8")
+    s = load_series(FirstPartySeries("GA4", "h.csv", "Run date", "Sessions", kind="snapshot"), tmp_path)
+    assert (s.last, s.previous, s.previous_through) == (20, 10, "2026-01-01")
 
 
 def test_newest_file_wins_and_missing_columns_are_reported(tmp_path):

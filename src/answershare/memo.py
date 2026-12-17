@@ -5,6 +5,8 @@ Written by rules, not by AI, so every sentence traces back to a number in the re
 
 from __future__ import annotations
 
+from collections import Counter
+
 ENGINE_NAMES = {"all": "All engines", "gemini": "Gemini", "claude": "Claude"}
 INTENT_NAMES = {"category": "category", "problem": "problem", "comparison": "comparison",
                 "brand": "brand"}
@@ -181,12 +183,16 @@ def build_memo(report: dict, max_actions: int = 5) -> str:
 
     misses = report.get("near_misses") or []
     if misses:
-        m = misses[0]
-        q = questions.get(m["question"], {}).get("text", m["question"])
-        url = m["urls"][0] if m["urls"] else f"a {brand} page"
+        # The page an engine read most often without citing it, for one question.
+        groups = Counter((m["engine"], m["question"], m["urls"][0] if m["urls"] else "") for m in misses)
+        (e, qid, url), n = groups.most_common(1)[0]
+        q = questions.get(qid, {}).get("text", qid)
+        more = len(misses) - n
+        extra = (f" Engines read and skipped {brand}'s pages {more} more "
+                 f"{'time' if more == 1 else 'times'} in this run.") if more else ""
         actions.append(
-            f"**Claude read {url} but didn't cite it** for \"{q}\" ({len(misses)} times in this "
-            f"run). Put the direct answer near the top of that page."
+            f"**{engine_name(e)} read {url or f'a {brand} page'} but didn't cite it** for \"{q}\" "
+            f"in {n} of {p['samples']} tries. Put the direct answer near the top of that page.{extra}"
         )
 
     lines += ["## Do this Monday", ""]
@@ -203,7 +209,7 @@ def build_memo(report: dict, max_actions: int = 5) -> str:
         for c in checks:
             detail = f"{c['last']:,.0f} in the {c['window']}"
             if c["change"] is not None:
-                detail += f", {c['change'] * 100:+.0f}% on the period before"
+                detail += f", {c['change'] * 100:+.0f}% on {c['versus']}"
             lines.append(f"- **{c['name']}:** {detail}. {c['verdict']}")
         lines.append("")
 
@@ -218,6 +224,14 @@ def build_memo(report: dict, max_actions: int = 5) -> str:
     return "\n".join(lines)
 
 
+def _versus(s: dict) -> str:
+    """What the first-party change is measured against, in words."""
+    if s["kind"] == "daily":
+        return "the 28 days before"
+    prev = s.get("previous_through")
+    return f"the {prev} export" if prev else "the export before"
+
+
 def firstparty_verdicts(report: dict) -> list[dict]:
     """Compare each first-party series with the probes over the same four weeks."""
     if report.get("empty"):
@@ -230,6 +244,7 @@ def firstparty_verdicts(report: dict) -> list[dict]:
             continue
         hint = s["engine_hint"] if s["engine_hint"] in compare else "all"
         probe = _direction((compare.get(hint) or {}).get(brand, {}).get("mention"))
+        probes = "the probes" if hint == "all" else f"the {engine_name(hint)} probes"
         if s["change"] is None:
             own = "flat" if s["previous"] == s["last"] and s["previous"] is not None else "unknown"
         elif s["change"] > 0.10:
@@ -241,10 +256,10 @@ def firstparty_verdicts(report: dict) -> list[dict]:
         if probe == "unknown" or own == "unknown":
             code, verdict = "unknown", "Can't compare yet."
         elif probe == own:
-            code, verdict = "agree", f"Agrees with the {engine_name(hint)} probes ({own})."
+            code, verdict = "agree", f"Agrees with {probes} ({own})."
         elif probe == "flat":
             code = "early"
-            verdict = (f"Your data is {own}; the {engine_name(hint)} probes show no change "
+            verdict = (f"Your data is {own}; {probes} show no change "
                        "beyond the noise yet.")
         else:
             code = "differ"
@@ -253,6 +268,7 @@ def firstparty_verdicts(report: dict) -> list[dict]:
             "name": s["name"],
             "kind": s["kind"],
             "window": "last 28 days" if s["kind"] == "daily" else "latest export",
+            "versus": _versus(s),
             "last": s["last"],
             "previous": s["previous"],
             "change": s["change"],

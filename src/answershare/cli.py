@@ -32,7 +32,7 @@ def cmd_init(args) -> int:
         print(f"{target} already exists; not overwriting it.")
         return 1
     text = resources.files("answershare").joinpath("templates/starter_project.toml")
-    target.write_text(text.read_text(encoding="utf-8"), encoding="utf-8")
+    target.write_text(text.read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
     print(f"Wrote {target}. Fill in your brand, rivals and questions, then run: answershare check")
     return 0
 
@@ -124,7 +124,7 @@ def cmd_memo(args) -> int:
     with Store(project.db_path) as store:
         memo = build_memo(build_report(project, store, include_answers=False))
     if args.out:
-        Path(args.out).write_text(memo, encoding="utf-8")
+        Path(args.out).write_text(memo, encoding="utf-8", newline="\n")
         print(f"Wrote {args.out}")
     else:
         sys.stdout.write(memo)
@@ -149,7 +149,7 @@ def cmd_demo(args) -> int:
     project = build_demo(folder)
     with Store(project.db_path) as store:
         memo = build_memo(build_report(project, store, include_answers=False))
-    (folder / "memo.md").write_text(memo, encoding="utf-8")
+    (folder / "memo.md").write_text(memo, encoding="utf-8", newline="\n")
     if args.site:
         build_site(project, Path(args.site), demo=True)
         print(f"Dashboard written to {args.site}")

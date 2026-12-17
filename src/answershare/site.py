@@ -24,9 +24,9 @@ def build_site(project: Project, out: Path, demo: bool = False) -> Path:
     report["memo"] = build_memo(report)
     report["firstparty_check"] = firstparty_verdicts(report)
     payload = json.dumps(report, separators=(",", ":"))
-    (out / "data.json").write_text(payload, encoding="utf-8")
+    (out / "data.json").write_text(payload, encoding="utf-8", newline="\n")
     # data.js lets index.html open straight from disk (file://), where fetch() is blocked.
-    (out / "data.js").write_text(f"window.ANSWERSHARE_DATA = {payload};\n", encoding="utf-8")
+    (out / "data.js").write_text(f"window.ANSWERSHARE_DATA = {payload};\n", encoding="utf-8", newline="\n")
     web = resources.files("answershare").joinpath("web")
     for name in ASSETS:
         src = web.joinpath(name)

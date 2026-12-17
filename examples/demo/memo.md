@@ -35,13 +35,13 @@ Counted over the 10 of 12 questions that don't name Ledgerline. Ranges are 95%.
 1. **Get onto smeplaybook.example.** AI cited it in 27 answers that named a rival but not Ledgerline (for example "We run payroll in spreadsheets. What should we move to?"). Most-cited page: https://smeplaybook.example/guides/running-payroll
 2. **Get onto hrtechreview.example.** AI cited it in 26 answers that named a rival but not Ledgerline (for example "What is the cheapest payroll software that handles EPF, SOCSO and EIS automatically?"). Most-cited page: https://hrtechreview.example/best-payroll-software-malaysia
 3. **Make "Which payroll and HR app should a 20-person startup in Kuala Lumpur use?" a sure thing.** Gemini names Ledgerline in 2 of 3 tries. You're close; strengthen the page it should cite.
-4. **Claude read https://ledgerline.example/compare/paynest but didn't cite it** for "Which payroll software works best with cloud accounting software?" (10 times in this run). Put the direct answer near the top of that page.
+4. **Claude read https://ledgerline.example/compare/paynest but didn't cite it** for "What is the best payroll software for a small business in Malaysia?" in 2 of 3 tries. Put the direct answer near the top of that page. Engines read and skipped Ledgerline's pages 8 more times in this run.
 
 ## Does your own data agree?
 
-- **Bing Copilot citations:** 71 in the last 28 days, +82% on the period before. Agrees with the All engines probes (up).
-- **Google AI impressions:** 897 in the last 28 days, +32% on the period before. Your data is up; the Gemini probes show no change beyond the noise yet.
-- **Visits from AI assistants (GA4):** 19 in the latest export, +12% on the period before. Agrees with the All engines probes (up).
+- **Bing Copilot citations:** 71 in the last 28 days, +82% on the 28 days before. Agrees with the probes (up).
+- **Google AI impressions:** 897 in the last 28 days, +32% on the 28 days before. Your data is up; the Gemini probes show no change beyond the noise yet.
+- **Visits from AI assistants (GA4):** 19 in the latest export, +111% on the 2026-11-16 export. Agrees with the probes (up).
 
 ## How to read this
 

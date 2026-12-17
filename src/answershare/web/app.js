@@ -625,7 +625,7 @@
         srcs.append(el("span", { class: `src${yours ? " you" : ""}`, title: src.url, text: h }));
       }
       grid.append(el("article", { class: "answer" }, head, highlighted(a.text), a.sources.length ? srcs : null,
-        el("div", { class: "frac", style: "margin-top:8px", text: a.model })));
+        el("div", { class: "frac", style: "margin-top:8px", text: `Model: ${a.model}${a.sources.length ? ` · ${a.sources.length} sources` : ""}` })));
     }
   }
 
@@ -650,7 +650,7 @@
       const card = el("div", { class: "fp" },
         el("div", { class: "fp-name", text: c.name }),
         el("div", { class: "fp-value", text: fmtNum(c.last) }),
-        el("div", { class: "fp-delta", text: `${c.window}${c.change === null ? "" : `, ${c.change > 0 ? "+" : ""}${Math.round(c.change * 100)}% on the period before`}` }));
+        el("div", { class: "fp-delta", text: `${c.window}${c.change === null ? "" : `, ${c.change > 0 ? "+" : ""}${Math.round(c.change * 100)}% on ${c.versus}`}` }));
       if (c.points && c.points.length > 1) card.append(sparkline(c.points.map((p) => p[1]), 240, 40));
       const cls = c.code === "agree" ? "good" : c.code === "differ" ? "warn" : "neutral";
       const icon = c.code === "agree" ? "✓" : c.code === "differ" ? "!" : "–";
