@@ -7,8 +7,16 @@ from collections.abc import Callable
 
 from .config import Project
 from .engines.base import Engine, EngineError, EngineUnavailable
-from .models import Answer, Question
+from .models import Answer, Question, Run
 from .store import Store, now_iso
+
+
+def resume_questions(project: Project, original: Run) -> tuple[Question, ...]:
+    """The questions a run started with, so resuming fills the same grid: all of them, or the
+    ones picked with --questions. Ids since removed from the project file are left out."""
+    if original.questions is None:
+        return project.questions
+    return tuple(q for q in project.questions if q.id in original.questions)
 
 
 def run(
@@ -25,12 +33,15 @@ def run(
     log: Callable[[str], None] = print,
 ) -> int:
     samples = samples or project.samples
-    questions = questions or project.questions
     if resume_run_id is not None:
         run_id = resume_run_id
+        questions = questions or resume_questions(project, store.run(run_id))
         done = store.done_cells(run_id)
     else:
-        run_id = store.new_run(tuple(engines), samples, label=label, started_at=started_at)
+        questions = questions or project.questions
+        limited = {q.id for q in questions} != {q.id for q in project.questions}
+        run_id = store.new_run(tuple(engines), samples, label=label, started_at=started_at,
+                               questions=tuple(q.id for q in questions) if limited else None)
         done = set()
 
     total = len(questions) * len(engines) * samples

@@ -9,8 +9,8 @@ Run of 2026-12-14 · 72 answers · Gemini, Claude
 | Engine | Ledgerline named | Top rival named | Ledgerline's site cited |
 |---|---|---|---|
 | All engines | 48% (±15) | PayNest 83% (±10) | 25% (±13) |
-| Gemini | 60% (±17) | PayNest 89% (±12) | 37% (±17) |
-| Claude | 37% (±18) | PayNest 78% (±15) | 13% (±15) |
+| Gemini | 60% (±17) | PayNest 89% (72% to 96%) | 37% (±17) |
+| Claude | 37% (±18) | PayNest 78% (±15) | 13% (0% to 30%) |
 
 Counted over the 10 of 12 questions that don't name Ledgerline. Ranges are 95%.
 
@@ -35,9 +35,9 @@ Counted over the 10 of 12 questions that don't name Ledgerline. Ranges are 95%.
 
 ## Does your own data agree?
 
-- **Bing Copilot citations:** 71 in the last 28 days, +82% on the 28 days before. Agrees with the probes (up).
-- **Google AI impressions:** 897 in the last 28 days, +32% on the 28 days before. Your data is up; the Gemini probes show no change beyond the noise yet.
-- **Visits from AI assistants (GA4):** 19 in the latest export, +111% on the 2026-11-16 export. Agrees with the probes (up).
+- **Bing Copilot citations:** 71 in the 28 days to 2026-12-13, +82% on the 28 days before. Agrees with the probes (up).
+- **Google AI impressions:** 897 in the 28 days to 2026-12-13, +32% on the 28 days before. Your data is up; the Gemini probes show no change beyond the noise yet.
+- **Visits from AI assistants (GA4):** 19 in the latest export (2026-12-14), +111% on the 2026-11-16 export. Agrees with the probes (up).
 
 ## How to read this
 

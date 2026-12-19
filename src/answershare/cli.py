@@ -12,7 +12,7 @@ from . import __version__
 from .config import ConfigError, load_project
 from .engines import EngineUnavailable, make_engine
 from .memo import build_memo, engine_name, pm
-from .report import build_report
+from .report import build_report, known_answers
 from .store import Store
 
 DEFAULT_PROJECT = "answershare.toml"
@@ -99,6 +99,16 @@ def cmd_run(args) -> int:
                                 f"it used {', '.join(original.engines)}.")
         names = names if args.engines else original.engines
         samples = original.samples
+        started_with = resume_questions(project, original)
+        if not args.questions:
+            questions = started_with
+        elif [q for q in questions if q not in started_with]:
+            return _usage_error(f"Run {args.resume} was started with these questions: "
+                                f"{', '.join(q.id for q in started_with)}. Leave out --questions to "
+                                "resume them all, or pick from that list.")
+        if not questions:
+            return _usage_error(f"None of the questions run {args.resume} asked are in the project "
+                                "file any more, so there is nothing to resume.")
     calls = len(questions) * samples
     print(f"{project.name}: {plural(len(questions), 'question')} x {plural(samples, 'sample')}")
     engines, _ = _engines(project, names)
@@ -126,12 +136,34 @@ def run_questions(*a, **k):
     return run(*a, **k)
 
 
+def resume_questions(project, original):
+    from .runner import resume_questions as started_with
+
+    return started_with(project, original)
+
+
+NO_RUNS = "No runs yet. Run `answershare run` first."
+
+
+def _write_error(path, e: OSError, what: str) -> int:
+    path = Path(path)
+    if isinstance(e, FileNotFoundError):
+        why = f"the folder {path.parent} doesn't exist. Make it first, or pick another place"
+    elif isinstance(e, IsADirectoryError) or path.is_dir():
+        why = "that is a folder. Give a file name"
+    elif isinstance(e, PermissionError):
+        why = "it can't be written (open in another program, or no permission)"
+    else:
+        why = e.strerror or str(e)
+    return _usage_error(f"Couldn't write {what} to {path}: {why}.")
+
+
 def cmd_report(args) -> int:
     project = _project(args)
     with Store(project.db_path) as store:
         report = build_report(project, store, include_answers=False)
     if report.get("empty"):
-        print("No runs yet.")
+        print(NO_RUNS)
         return 1
     if args.json:
         print(json.dumps(report, indent=2))
@@ -142,11 +174,11 @@ def cmd_report(args) -> int:
     width = max(len(b) for b in brands) + 2
     for e in ["all", *report["engines"]]:
         print(f"{engine_name(e)}")
-        print(f"  {'brand':{width}} {'named':>14} {'site cited':>14} {'named first':>14}")
+        print(f"  {'brand':{width}} {'named':>17} {'site cited':>17} {'named first':>17}")
         for b in brands:
             m = report["metrics"][e][b]
-            print(f"  {b:{width}} {pm(m['mention']):>14} {pm(m['citation']):>14} "
-                  f"{pm(m['top']):>14}")
+            print(f"  {b:{width}} {pm(m['mention']):>17} {pm(m['citation']):>17} "
+                  f"{pm(m['top']):>17}")
         print()
     return 0
 
@@ -154,9 +186,16 @@ def cmd_report(args) -> int:
 def cmd_memo(args) -> int:
     project = _project(args)
     with Store(project.db_path) as store:
-        memo = build_memo(build_report(project, store, include_answers=False))
+        report = build_report(project, store, include_answers=False)
+    if report.get("empty"):
+        print(NO_RUNS)
+        return 1
+    memo = build_memo(report)
     if args.out:
-        Path(args.out).write_text(memo, encoding="utf-8", newline="\n")
+        try:
+            Path(args.out).write_text(memo, encoding="utf-8", newline="\n")
+        except OSError as e:
+            return _write_error(args.out, e, "the memo")
         print(f"Wrote {args.out}")
     else:
         sys.stdout.write(memo)
@@ -167,7 +206,19 @@ def cmd_site(args) -> int:
     from .site import build_site
 
     project = _project(args)
-    out = build_site(project, Path(args.out), demo=args.demo)
+    target = Path(args.out)
+    if target.exists() and not target.is_dir():
+        return _usage_error(f"{target} is a file. --out needs a folder for the dashboard's files.")
+    try:
+        out = build_site(project, target, demo=args.demo)
+    except OSError as e:
+        return _write_error(e.filename or target, e, "the dashboard")
+    with Store(project.db_path) as store:
+        empty = not any(known_answers(project, store.answers(r.id)) for r in store.runs())
+    if empty:
+        print(f"No runs yet, so the dashboard in {out} only says so. "
+              "Run `answershare run`, then build it again.")
+        return 0
     print(f"Dashboard written to {out}. Open index.html in a browser.")
     return 0
 

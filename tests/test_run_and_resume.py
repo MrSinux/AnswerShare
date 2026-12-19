@@ -106,4 +106,4 @@ def test_run_refuses_bad_arguments_before_asking_anything(project_file, capsys, 
 
 def test_unknown_engine_setting_is_reported_not_a_crash():
     with pytest.raises(EngineUnavailable, match=r"unknown setting modle under \[engines.gemini\]"):
-        make_engine("gemini", {"modle": "gemini-2.5-flash"})
+        make_engine("gemini", {"modle": "gemini-2.5-flash-lite"})

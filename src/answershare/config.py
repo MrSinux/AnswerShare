@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import re
 import tomllib
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .detect import host_of
 from .models import Brand, Question
 
 INTENTS = ("category", "problem", "comparison", "brand")
@@ -24,7 +27,7 @@ class FirstPartySeries:
     """
 
     name: str
-    file: str  # path or glob, relative to the project file; the newest match is used
+    file: str  # path or glob, relative to the project file; the last match by name is used
     date_column: str
     value_column: str
     kind: str = "daily"
@@ -88,22 +91,31 @@ def _texts(value, where: str) -> list[str]:
 def _brand(raw: dict, where: str) -> Brand:
     if not isinstance(raw, dict) or not isinstance(raw.get("name"), str) or not raw["name"].strip():
         raise ConfigError(f"{where}: every brand needs a name")
-    domains = tuple(_clean_domain(d) for d in _texts(raw.get("domains", []), f"{where} domains"))
-    aliases = _texts(raw.get("aliases", []), f"{where} aliases")
-    return Brand(
-        name=raw["name"].strip(),
-        aliases=tuple(a.strip() for a in aliases if a.strip()),
-        domains=tuple(d for d in domains if d),
-    )
+    name = raw["name"].strip()
+    aliases = tuple(a.strip() for a in _texts(raw.get("aliases", []), f"{where} aliases") if a.strip())
+    for term, what in ((name, "name"), *((a, "alias") for a in aliases)):
+        if not _searchable(term):
+            raise ConfigError(f'{where}: the {what} "{term}" has no letters or numbers, so it can\'t be '
+                              "looked for in answers. Use the brand's name as people write it")
+    domains = []
+    for d in _texts(raw.get("domains", []), f"{where} domains"):
+        clean = _clean_domain(d)
+        if not _searchable(clean):
+            raise ConfigError(f'{where}: the domain "{d}" isn\'t a site address. '
+                              'Write it like "mybrand.example"')
+        domains.append(clean)
+    return Brand(name=name, aliases=aliases, domains=tuple(domains))
+
+
+def _searchable(term: str) -> bool:
+    """Whether a name, alias or domain leaves something to match once punctuation is set aside."""
+    return any(ch.isalnum() for ch in unicodedata.normalize("NFKC", term))
 
 
 def _clean_domain(d: str) -> str:
-    d = str(d).strip().lower()
-    for prefix in ("https://", "http://"):
-        if d.startswith(prefix):
-            d = d[len(prefix):]
-    d = d.split("/")[0]
-    return d.removeprefix("www.")
+    """A domain as answers' sources report it: no scheme, path, port or "www."."""
+    d = re.sub(r"^[a-z][a-z0-9+.\-]*://", "", str(d).strip().lower())
+    return host_of(d)
 
 
 def load_project(path: str | Path) -> Project:
@@ -111,8 +123,8 @@ def load_project(path: str | Path) -> Project:
     if not path.exists():
         raise ConfigError(f"project file not found: {path}")
     try:
-        with path.open("rb") as fh:
-            raw = tomllib.load(fh)
+        # utf-8-sig: Windows PowerShell 5.1 and Notepad save UTF-8 with a byte-order mark.
+        raw = tomllib.loads(path.read_bytes().decode("utf-8-sig"))
     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
         raise ConfigError(f"{path.name} isn't valid TOML (saved as UTF-8?): {e}") from None
 

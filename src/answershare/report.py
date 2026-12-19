@@ -11,7 +11,7 @@ whether AI recommends it unprompted.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from . import firstparty, stats
 from .config import Project
@@ -21,6 +21,8 @@ from .store import Store
 
 ALL = "all"
 FALSE_DISCOVERY_RATE = 0.05
+BASELINE_DAYS = 28
+BASELINE_SLACK_DAYS = 7  # "about four weeks back" means 21 to 35 days before the latest run
 
 
 def _date(iso: str) -> str:
@@ -38,13 +40,11 @@ class Scored:
     def engines(self) -> list[str]:
         return sorted({a.engine for a in self.answers})
 
-    def groups(self, brand: str, engine: str, metric: str, unprompted: dict) -> dict:
-        """{question_id: (hits, answers)} over questions that don't name the brand."""
-        out: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+    def cells(self, brand: str, metric: str, unprompted: dict) -> dict:
+        """{(question_id, engine): (hits, answers)} over questions that don't name the brand."""
+        out: dict[tuple[str, str], list[int]] = defaultdict(lambda: [0, 0])
         for a, h in zip(self.answers, self.hits, strict=True):
-            if engine != ALL and a.engine != engine:
-                continue
-            if brand not in unprompted[a.question_id]:
+            if brand not in unprompted.get(a.question_id, ()):
                 continue
             hit = h[brand]
             value = {
@@ -52,9 +52,25 @@ class Scored:
                 "citation": hit.cited,
                 "top": hit.position == 1,
             }[metric]
-            out[a.question_id][0] += int(value)
-            out[a.question_id][1] += 1
-        return {q: (k, n) for q, (k, n) in out.items()}
+            out[a.question_id, a.engine][0] += int(value)
+            out[a.question_id, a.engine][1] += 1
+        return {cell: (k, n) for cell, (k, n) in out.items()}
+
+    def groups(self, brand: str, engine: str, metric: str, unprompted: dict,
+               only: tuple[str, ...] | None = None) -> dict:
+        """{question_id: (hits, answers)} over questions that don't name the brand. With
+        engine "all", `only` keeps just those engines."""
+        return _by_question(self.cells(brand, metric, unprompted),
+                            lambda q, e: (e == engine) if engine != ALL else (only is None or e in only))
+
+
+def _by_question(cells: dict, keep) -> dict:
+    out: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+    for (q, e), (k, n) in cells.items():
+        if keep(q, e):
+            out[q][0] += k
+            out[q][1] += n
+    return {q: (k, n) for q, (k, n) in out.items()}
 
 
 def unprompted_map(project: Project) -> dict[str, set[str]]:
@@ -63,6 +79,13 @@ def unprompted_map(project: Project) -> dict[str, set[str]]:
     return {
         q.id: names - set(mention_offsets(q.text, project.brands)) for q in project.questions
     }
+
+
+def known_answers(project: Project, answers: list[Answer]) -> list[Answer]:
+    """Answers to questions still in the project file. A question that was removed or given a
+    new id leaves its old answers in the database; they are kept there but not counted."""
+    known = {q.id for q in project.questions}
+    return [a for a in answers if a.question_id in known]
 
 
 def _metrics(scored: Scored, project: Project, unprompted: dict, seed: int) -> dict:
@@ -215,18 +238,30 @@ def _answers(scored: Scored) -> list[dict]:
 
 def _changes(project: Project, before: Scored, after: Scored, engines: list[str],
              unprompted: dict, seed: int) -> dict:
+    """Changes between two runs, like for like. Each engine is compared over the questions
+    both runs asked it. "All engines" is compared only over the question and engine pairs
+    that both runs hold, so a run that used fewer engines (or lost one to a limit part-way)
+    doesn't look like a change in how often the brand is named. Each "all" comparison lists
+    the engines it rests on."""
     out: dict = {}
     for e in [ALL, *engines]:
         out[e] = {}
         for i, b in enumerate(project.brands):
             row = {}
             for metric in ("mention", "citation"):
+                was, now = before.cells(b.name, metric, unprompted), after.cells(b.name, metric, unprompted)
+                both = {c for c in was.keys() & now.keys() if was[c][1] and now[c][1]}
+                if e != ALL:
+                    both = {c for c in both if c[1] == e}
                 ch = stats.change(
-                    before.groups(b.name, e, metric, unprompted),
-                    after.groups(b.name, e, metric, unprompted),
+                    _by_question(was, lambda q, x, both=both: (q, x) in both),
+                    _by_question(now, lambda q, x, both=both: (q, x) in both),
                     seed=seed * 13 + i,
                 )
                 row[metric] = ch.as_dict() if ch else None
+                if ch and e == ALL:
+                    used = {c[1] for c in both}
+                    row[metric]["engines"] = [x for x in engines if x in used]
             out[e][b.name] = row
     return out
 
@@ -254,18 +289,22 @@ def _call_real_changes(focus: str, *tables: dict) -> dict:
     return {name: len(found) for name, found in families.items()}
 
 
-def _baseline(runs: list[Run], days: int = 28) -> Run | None:
-    """The run closest to four weeks before the latest one, to line up with the 28-day
-    windows that first-party tools report. None if there are fewer than three runs."""
-    if len(runs) < 3:
-        return None
-    latest = datetime.fromisoformat(runs[-1].started_at)
-    earlier = runs[:-2]
-    return min(earlier, key=lambda r: abs((latest - datetime.fromisoformat(r.started_at)).days - days))
+def _day(iso: str) -> date:
+    return datetime.fromisoformat(iso).date()
+
+
+def _baseline(runs: list[Run], days: int = BASELINE_DAYS, slack: int = BASELINE_SLACK_DAYS) -> Run | None:
+    """The earlier run closest to four weeks before the latest one, to line up with the 28-day
+    windows that first-party tools report. It must sit 21 to 35 days back; None if no run does."""
+    latest = _day(runs[-1].started_at)
+    gap = {r.id: (latest - _day(r.started_at)).days for r in runs[:-1]}
+    near = [r for r in runs[:-1] if abs(gap[r.id] - days) <= slack]
+    return min(near, key=lambda r: abs(gap[r.id] - days)) if near else None
 
 
 def build_report(project: Project, store: Store, include_answers: bool = True) -> dict:
-    runs: list[Run] = [r for r in store.runs() if store.answers(r.id)]
+    kept = {r.id: known_answers(project, store.answers(r.id)) for r in store.runs()}
+    runs: list[Run] = [r for r in store.runs() if kept[r.id]]
     unprompted = unprompted_map(project)
     base = {
         "project": {
@@ -287,11 +326,12 @@ def build_report(project: Project, store: Store, include_answers: bool = True) -
         base["empty"] = True
         return base
 
-    scored_runs = {r.id: Scored(project, store.answers(r.id)) for r in runs}
+    scored_runs = {r.id: Scored(project, kept[r.id]) for r in runs}
     base["runs"] = [
         {"id": r.id, "date": _date(r.started_at), "label": r.label, "samples": r.samples,
          "engines": scored_runs[r.id].engines(), "answers": len(scored_runs[r.id].answers),
-         "errors": len(store.answers(r.id, include_errors=True)) - len(scored_runs[r.id].answers)}
+         "errors": len(known_answers(project, store.answers(r.id, include_errors=True)))
+         - len(scored_runs[r.id].answers)}
         for r in runs
     ]
     latest = runs[-1]
@@ -304,29 +344,42 @@ def build_report(project: Project, store: Store, include_answers: bool = True) -
     base["previous_run"] = previous.id if previous else None
     base["metrics"] = _metrics(s_latest, project, unprompted, seed=latest.id)
 
+    # The "all engines" line means the engines of the latest run. A run that lacks one of
+    # them has no point on that line (it would mix engines); extra engines it used are left out.
     history: dict = {e: {b.name: [] for b in project.brands} for e in [ALL, *engines]}
+    skipped = []
     for r in runs:
         sc = scored_runs[r.id]
         for e in [ALL, *engines]:
             if e != ALL and e not in sc.engines():
                 continue
+            if e == ALL and not set(engines) <= set(sc.engines()):
+                skipped.append({"run": r.id, "date": _date(r.started_at), "engines": sc.engines()})
+                continue
             for i, b in enumerate(project.brands):
                 # Same seeds and rounds as _metrics, so the latest point equals the headline.
-                m = stats.rate(list(sc.groups(b.name, e, "mention", unprompted).values()),
+                m = stats.rate(list(sc.groups(b.name, e, "mention", unprompted, tuple(engines)).values()),
                                seed=r.id + 31 * i)
-                c = stats.rate(list(sc.groups(b.name, e, "citation", unprompted).values()),
+                c = stats.rate(list(sc.groups(b.name, e, "citation", unprompted, tuple(engines)).values()),
                                seed=r.id + 31 * i + 7)
                 history[e][b.name].append({"run": r.id, "date": _date(r.started_at),
                                            "mention": m.as_dict(), "citation": c.as_dict()})
     base["history"] = history
+    base["history_skipped"] = skipped
 
     base["changes"] = _changes(project, scored_runs[previous.id], s_latest, engines,
                                unprompted, latest.id) if previous else {}
     baseline = _baseline(runs)
     base["baseline_run"] = baseline.id if baseline else None
-    base["changes_baseline"] = _changes(project, scored_runs[baseline.id], s_latest, engines,
-                                        unprompted, latest.id + 1) if baseline else {}
-    base["comparisons"] = _call_real_changes(project.brand.name, base["changes"], base["changes_baseline"])
+    if baseline and baseline.id == previous.id:
+        # The run before is the one about four weeks back: one comparison, not the same one twice.
+        base["changes_baseline"] = base["changes"]
+        base["comparisons"] = _call_real_changes(project.brand.name, base["changes"])
+    else:
+        base["changes_baseline"] = _changes(project, scored_runs[baseline.id], s_latest, engines,
+                                            unprompted, latest.id + 1) if baseline else {}
+        base["comparisons"] = _call_real_changes(project.brand.name, base["changes"],
+                                                 base["changes_baseline"])
     base["matrix"] = _matrix(s_latest, project, unprompted)
     base["sources"] = _sources(s_latest, project, unprompted)
     base["near_misses"] = _near_misses(s_latest, project)

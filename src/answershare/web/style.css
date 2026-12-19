@@ -242,7 +242,7 @@ table.data tr:last-child td { border-bottom: 0; }
 
 .memo h1, .memo h2 { font-size: 15px; margin: 18px 0 6px; }
 .memo h1 { display: none; }
-.memo p, .memo li { font-size: 14.5px; max-width: 80ch; }
+.memo p, .memo li { font-size: 14.5px; max-width: 80ch; overflow-wrap: anywhere; }
 .memo ol, .memo ul { padding-left: 22px; }
 .memo li { margin: 6px 0; }
 .memo table { border-collapse: collapse; font-size: 13.5px; margin: 6px 0 10px; }

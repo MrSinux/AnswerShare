@@ -7,6 +7,9 @@ from __future__ import annotations
 
 import math
 from collections import Counter
+from datetime import date
+
+STALE_DAYS = 14  # first-party data ending further than this from the latest run isn't compared
 
 ENGINE_NAMES = {"all": "All engines", "gemini": "Gemini", "claude": "Claude"}
 INTENT_NAMES = {"category": "category", "problem": "problem", "comparison": "comparison",
@@ -27,7 +30,16 @@ def pct(x: float | None) -> str:
 
 
 def pm(rate: dict) -> str:
-    return f"{pct(rate['rate'])} (±{whole((rate['hi'] - rate['lo']) * 50)})"
+    """A share with half its 95% range, like "48% (±15)". Where that would reach below 0% or
+    above 100% (the range isn't even around the share), the range itself: "13% (0% to 30%)"."""
+    share, half = whole(rate["rate"] * 100), whole((rate["hi"] - rate["lo"]) * 50)
+    if share - half < 0 or share + half > 100:
+        return f"{share}% ({pct(rate['lo'])} to {pct(rate['hi'])})"
+    return f"{share}% (±{half})"
+
+
+def engine_list(names: list[str]) -> str:
+    return " and ".join(engine_name(x) for x in names)
 
 
 def points(x: float) -> str:
@@ -56,11 +68,11 @@ def _direction(change: dict | None) -> str:
 
 def build_memo(report: dict, max_actions: int = 6) -> str:
     p = report["project"]
+    if report.get("empty") or not report.get("runs"):
+        return f"# AnswerShare memo: {p['name']}\n\nNo runs yet. Run `answershare run` first.\n"
     tries = report["runs"][-1].get("samples") or p["samples"]  # this run's, not the file's
     brand = p["brand"]["name"]
     rivals = [r["name"] for r in p["rivals"]]
-    if report.get("empty"):
-        return f"# AnswerShare memo: {p['name']}\n\nNo runs yet. Run `answershare run` first.\n"
 
     runs = report["runs"]
     latest = runs[-1]
@@ -73,7 +85,15 @@ def build_memo(report: dict, max_actions: int = 6) -> str:
 
     # Bottom line ---------------------------------------------------------
     base_run = next((r for r in runs if r["id"] == report.get("baseline_run")), None)
-    trend = report.get("changes_baseline") or {}
+    if base_run and prev and base_run["id"] == prev["id"]:
+        base_run = None  # the run before is the four-week comparison; say it once
+    trend = (report.get("changes_baseline") or {}) if base_run else {}
+
+    def partial(c: dict) -> list[str] | None:
+        """The engines an all-engines comparison rests on, when that isn't every engine in
+        this run (the earlier run used fewer, or lost one part-way)."""
+        used = c.get("engines") or engines
+        return used if set(used) != set(engines) else None
     allm = metrics["all"][brand]
     rival = _top_rival(metrics["all"], rivals)
 
@@ -91,8 +111,12 @@ def build_memo(report: dict, max_actions: int = 6) -> str:
     c_move, c_since, c_ch = headline_move("citation")
     if move in ("up", "down"):
         word = "more" if move == "up" else "less"
-        bottom = (f"AI answers name {brand} {word} often: {pct(ch['before'])} of answers on "
+        who = f"{engine_list(partial(ch))}'s answers" if partial(ch) else "AI answers"
+        bottom = (f"{who} name {brand} {word} often: {pct(ch['before'])} of answers on "
                   f"{since['date']}, {pct(ch['after'])} now. That's bigger than the noise.")
+        if partial(ch):
+            bottom += (f" (Only {engine_list(partial(ch))} can be compared with that run; across "
+                       f"this run's engines {brand} is named in {pm(allm['mention'])}.)")
         if _named(rival):
             bottom += f" {rival[0]} is still named in {pm(rival[1]['mention'])}."
     else:
@@ -106,8 +130,9 @@ def build_memo(report: dict, max_actions: int = 6) -> str:
         word = "more" if c_move == "up" else "less"
         lead = "Its site is also" if move == c_move else "But they"
         verb = "cited" if move == c_move else "cite its site"
+        only = f" ({engine_list(partial(c_ch))} only, the rest can't be compared)" if partial(c_ch) else ""
         bottom += (f" {lead} {verb} {word} often: {pct(c_ch['before'])} of answers on "
-                   f"{c_since['date']}, {pct(c_ch['after'])} now, which is bigger than the noise.")
+                   f"{c_since['date']}, {pct(c_ch['after'])} now{only}, which is bigger than the noise.")
     lines += [f"# AnswerShare memo: {p['name']}", "",
               f"Run of {latest['date']} · {latest['answers']} answers · "
               f"{', '.join(engine_name(e) for e in engines)}", "",
@@ -136,11 +161,15 @@ def build_memo(report: dict, max_actions: int = 6) -> str:
                     c = (chg.get(e) or {}).get(b, {}).get(metric)
                     if not c:
                         continue
+                    together = (chg.get("all") or {}).get(b, {}).get(metric) or {}
+                    used = together.get("engines") or engines
+                    if e != "all" and used == [e]:
+                        continue  # the all-engines line rests on this engine alone; say it once
                     verb = {"mention": "name", "citation": "cite the site of"}[metric]
-                    if e == "all" and len(engines) > 1:
-                        who = " and ".join(engine_name(x) for x in engines) + " together"
+                    if e == "all" and len(used) > 1:
+                        who = engine_list(used) + " together"
                     else:
-                        who = engine_name(engines[0] if e == "all" else e)
+                        who = engine_name(used[0] if e == "all" else e)
                         verb = {"mention": "names", "citation": "cites the site of"}[metric]
                     text = (f"{who} {verb} {b}: {pct(c['before'])} to {pct(c['after'])} "
                             f"(95% range {points(c['lo'])} to {points(c['hi'])} points)")
@@ -269,7 +298,7 @@ def build_memo(report: dict, max_actions: int = 6) -> str:
                 lines.append(f"- **{c['name']}:** couldn't read the file. {c['error']}")
                 continue
             detail = f"{c['last']:,.0f} in the {c['window']}"
-            if c["change"] is not None:
+            if c["change"] is not None and c["code"] != "stale":
                 detail += f", {whole(c['change'] * 100):+d}% on {c['versus']}"
             lines.append(f"- **{c['name']}:** {detail}. {c['verdict']}")
         lines.append("")
@@ -288,6 +317,32 @@ def build_memo(report: dict, max_actions: int = 6) -> str:
         "",
     ]
     return "\n".join(lines)
+
+
+def _window(s: dict) -> str:
+    """The period the first-party number covers, with the day its data ends."""
+    if s["kind"] == "daily":
+        return f"28 days to {s['through']}"
+    return f"latest export ({s['through']})"
+
+
+def _stale(s: dict, report: dict) -> str | None:
+    """Why this series can't be set against the probes, if its data ends far from the latest run."""
+    runs = report.get("runs") or []
+    if not runs or not s.get("through"):
+        return None
+    run_day = runs[-1]["date"]
+    try:
+        gap = (date.fromisoformat(run_day) - date.fromisoformat(s["through"])).days
+    except ValueError:
+        return None
+    if gap > STALE_DAYS:
+        return (f"This data ends {gap} days before the latest run ({run_day}), so it isn't compared "
+                "with the probes. Export it again.")
+    if gap < -STALE_DAYS:
+        return (f"This data ends {-gap} days after the latest run ({run_day}), so it isn't compared "
+                "with the probes. Run the questions again.")
+    return None
 
 
 def _versus(s: dict) -> str:
@@ -333,7 +388,10 @@ def firstparty_verdicts(report: dict) -> list[dict]:
             own = "down"
         else:
             own = "flat"
-        if probe == "unknown" or own == "unknown":
+        stale = _stale(s, report)
+        if stale:
+            code, verdict = "stale", stale
+        elif probe == "unknown" or own == "unknown":
             code = "unknown"
             if own == "unknown":
                 verdict = "Not enough of your own data to compare yet."
@@ -353,7 +411,7 @@ def firstparty_verdicts(report: dict) -> list[dict]:
         out.append({
             "name": s["name"],
             "kind": s["kind"],
-            "window": "last 28 days" if s["kind"] == "daily" else "latest export",
+            "window": _window(s),
             "versus": _versus(s),
             "last": s["last"],
             "previous": s["previous"],

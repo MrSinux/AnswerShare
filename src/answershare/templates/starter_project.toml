@@ -20,7 +20,7 @@ engines = ["gemini", "claude"]  # gemini: free AI Studio key; claude: Claude Cod
 samples = 3                     # ask each question this many times per engine
 
 [engines.gemini]
-model = "gemini-2.5-flash"
+model = "gemini-2.5-flash-lite"
 
 [engines.claude]
 model = "sonnet"
@@ -36,7 +36,7 @@ text = "What is the best ... for ...?"
 # Optional: numbers you already collect, to check the probes against reality.
 # [[firstparty]]
 # name = "Bing Copilot citations"
-# file = "exports/Bing AI Daily*.csv"   # a glob; the newest match is used
+# file = "exports/Bing AI Daily*.csv"   # a glob; the last match by name is used
 # date_column = "Date"
 # value_column = "Citations"
 # kind = "daily"                       # daily rows, or "snapshot" for 28-day totals

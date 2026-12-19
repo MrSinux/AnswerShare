@@ -2,7 +2,10 @@
 
 AI answers are noisy: ask the same question three times and you can get three different
 lists. So every rate comes with a 95% interval, and a change between two runs is only
-called real when its interval does not include zero.
+called real when its interval does not include zero and it also passes a
+Benjamini-Hochberg check across the comparisons a report makes (5% false discoveries;
+see `benjamini_hochberg` here and `_call_real_changes` in report.py), because with many
+comparisons a few intervals leave out zero by luck.
 
 Answers to the same question tend to agree with each other, so they are not independent
 coin flips. Each interval here is the wider of two:

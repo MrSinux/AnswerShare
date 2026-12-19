@@ -12,12 +12,13 @@ import time
 import urllib.error
 import urllib.request
 
+from .. import __version__
 from ..credentials import gemini_key, missing_gemini_key_message
 from ..detect import host_of
 from ..models import Question, Reply, Source
 from .base import EngineError, EngineUnavailable
 
-DEFAULT_MODEL = "gemini-2.5-flash"
+DEFAULT_MODEL = "gemini-2.5-flash-lite"
 _REDIRECT_HOST = "vertexaisearch.cloud.google.com"
 
 
@@ -32,7 +33,7 @@ def resolve_redirect(url: str, timeout: float = 8.0) -> str:
     if _REDIRECT_HOST not in url:
         return url
     opener = urllib.request.build_opener(_NoRedirect)
-    req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "AnswerShare/0.1"})
+    req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": f"AnswerShare/{__version__}"})
     try:
         opener.open(req, timeout=timeout)
     except urllib.error.HTTPError as e:

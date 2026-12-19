@@ -75,10 +75,15 @@ def mention_offsets(text: str, brands: tuple[Brand, ...]) -> dict[str, int]:
 
 
 def host_of(url_or_host: str) -> str:
+    """The site of a URL or host, lower case, without "www." or a port. Text that isn't a
+    usable address (say a placeholder like https://[your-store].example) gives ""."""
     s = (url_or_host or "").strip().lower()
     if "://" in s:
-        s = urlparse(s).hostname or ""
-    s = s.split("/")[0].split(":")[0]
+        try:
+            s = urlparse(s).hostname or ""
+        except ValueError:
+            return ""
+    s = s.split("/")[0].split("@")[-1].split(":")[0]
     return s.removeprefix("www.")
 
 

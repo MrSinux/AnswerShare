@@ -36,7 +36,18 @@
   }
   const $ = (id) => document.getElementById(id);
   const pct = (x) => (x === null || x === undefined ? "n/a" : `${Math.round(x * 100)}%`);
-  const margin = (r) => `±${Math.round((r.hi - r.lo) * 50)}`;
+  // Same rule as the memo: half the 95% range as "±15", unless that would reach below 0% or
+  // above 100% (the range isn't even around the share); then the range itself, "0% to 30%".
+  const shareOf = (r) => (r.rate === undefined ? r.v : r.rate);
+  const lopsided = (r) => {
+    const share = Math.round(shareOf(r) * 100);
+    const half = Math.round((r.hi - r.lo) * 50);
+    return share - half < 0 || share + half > 100;
+  };
+  const rangeText = (r) => `${pct(r.lo)} to ${pct(r.hi)}`;
+  const margin = (r) => (lopsided(r) ? rangeText(r) : `±${Math.round((r.hi - r.lo) * 50)}`);
+  const marginPts = (r) => (lopsided(r) ? rangeText(r) : `${margin(r)} pts`);
+  const withMargin = (r) => (lopsided(r) ? `${pct(shareOf(r))} (${rangeText(r)})` : `${pct(shareOf(r))} ${margin(r)}`);
   const points = (x) => {
     const v = x * 100;
     return `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v) < 1 ? Math.abs(v).toFixed(1) : Math.round(Math.abs(v))}`;
@@ -186,7 +197,7 @@
         dotsG.append(s("circle", { cx: x(idx), cy: y(v.v), r: sr.focus ? 4 : 3,
           style: `fill:var(${sr.focus ? "--you" : "--rival"});stroke:var(--surface);stroke-width:2` }));
         rows.push({ v: v.v, focus: sr.focus, color: `var(${sr.focus ? "--you" : "--rival"})`,
-          value: sr.focus ? `${pct(v.v)} ${margin(v)}` : pct(v.v), label: sr.name });
+          value: sr.focus ? withMargin(v) : pct(v.v), label: sr.name });
       }
       dotsG.setAttribute("visibility", "visible");
       rows.sort((a, b) => (b.focus - a.focus) || (b.v - a.v));
@@ -256,7 +267,7 @@
       const focusRing = s("rect", { x: 0, y: cy - rowH / 2 + 2, width: W, height: rowH - 4, rx: 6,
         class: "bar-focus" });
       const show = () => tip.show(r.name, [
-        { color, value: `${pct(r.rate)} ${margin(r)}`, label: "named" },
+        { color, value: withMargin(r), label: "named" },
         { color: "var(--ink-2)", value: `${r.k} of ${r.n}`, label: "answers" },
       ], Math.min(x(r.hi) + 12, W - 190), cy - rowH / 2);
       hitRect.addEventListener("pointerenter", show);
@@ -300,6 +311,13 @@
     }).filter(Boolean);
     return found.find((x) => x.c.real) || found[0] || null;
   }
+  // An all-engines comparison only covers the engines both runs used. When that isn't every
+  // engine in this run, say which ones it rests on.
+  function onlyEngines(c) {
+    const used = c.engines || D.engines;
+    if (state.engine !== "all" || used.length === D.engines.length) return "";
+    return ` (${used.map(engineName).join(" and ")} only; the earlier run can't be compared on the rest)`;
+  }
 
   function renderIntro() {
     const latest = D.runs[D.runs.length - 1];
@@ -329,7 +347,7 @@
     const m = D.metrics[e][BRAND];
     const fig = $("hero-figure");
     fig.textContent = pct(m.mention.rate);
-    fig.append(el("span", { class: "range", text: `${margin(m.mention)} pts` }));
+    fig.append(el("span", { class: "range", text: marginPts(m.mention) }));
     $("hero-label").textContent = e === "all"
       ? `of AI answers name ${BRAND}`
       : `of ${engineName(e)}'s answers name ${BRAND}`;
@@ -349,7 +367,7 @@
       } else if (c.clear_of_zero) {
         text = `Named: ${points(c.diff)} points since ${fmtDate(run.date)}, not beyond the noise once all comparisons are counted`;
       }
-      v.append(el("span", { class: `verdict ${cls}` }, el("span", { class: "ico", "aria-hidden": "true", text: icon }), text));
+      v.append(el("span", { class: `verdict ${cls}` }, el("span", { class: "ico", "aria-hidden": "true", text: icon }), text + onlyEngines(c)));
     }
     const rivals = RIVALS.map((r) => [r, D.metrics[e][r]]).sort((a, b) => b[1].mention.rate - a[1].mention.rate);
     const bl = $("bottom-line");
@@ -396,12 +414,12 @@
     ];
     for (const t of tiles) {
       const value = el("div", { class: "k-value" }, t.value || pct(t.rate.rate));
-      if (t.rate) value.append(el("small", { text: `${margin(t.rate)} pts` }));
+      if (t.rate) value.append(el("small", { text: marginPts(t.rate) }));
       const tile = el("div", { class: "kpi" }, el("div", { class: "k-label", text: t.label }), value);
       if (t.delta) {
         const { c, run } = t.delta;
         tile.append(el("div", { class: `k-delta${c.real && c.diff > 0 ? " up" : ""}`,
-          text: `${points(c.diff)} pts since ${fmtDate(run.date)}${c.real ? ", a real change" : ", not called real"}` }));
+          text: `${points(c.diff)} pts since ${fmtDate(run.date)}${c.real ? ", a real change" : ", not called real"}${onlyEngines(c)}` }));
       } else if (t.note) {
         tile.append(el("div", { class: "k-delta", text: t.note }));
       } else {
@@ -423,6 +441,11 @@
       el("span", {}, el("span", { class: "key-line", style: "background:var(--you)" }), BRAND),
       el("span", {}, el("span", { class: "key-band" }), "95% range"),
       el("span", {}, el("span", { class: "key-line", style: "background:var(--rival)" }), `Rivals (${RIVALS.join(", ")})`));
+    const skipped = e === "all" ? (D.history_skipped || []) : [];
+    if (skipped.length) {
+      // Runs that didn't use every engine of the latest run would mix engines on this line.
+      legend.append(el("span", { text: `Left out: ${skipped.map((r) => `${fmtDate(r.date)} (${r.engines.map(engineName).join(", ")} only)`).join(", ")}. Pick an engine to see ${skipped.length === 1 ? "it" : "them"}.` }));
+    }
     const target = $("trend");
     target.textContent = "";
     if (state.tables.trend) {
@@ -698,10 +721,10 @@
       const card = el("div", { class: "fp" },
         el("div", { class: "fp-name", text: c.name }),
         el("div", { class: "fp-value", text: fmtNum(c.last) }),
-        el("div", { class: "fp-delta", text: `${c.window}${c.change === null || c.change === undefined ? "" : `, ${c.change > 0 ? "+" : ""}${Math.round(c.change * 100)}% on ${c.versus}`}` }));
+        el("div", { class: "fp-delta", text: `${c.window}${c.change === null || c.change === undefined || c.code === "stale" ? "" : `, ${c.change > 0 ? "+" : ""}${Math.round(c.change * 100)}% on ${c.versus}`}` }));
       if (c.points && c.points.length > 1) card.append(sparkline(c.points.map((p) => p[1]), 240, 40));
-      const cls = c.code === "agree" ? "good" : c.code === "differ" ? "warn" : "neutral";
-      const icon = c.code === "agree" ? "✓" : c.code === "differ" ? "!" : "–";
+      const cls = c.code === "agree" ? "good" : c.code === "differ" || c.code === "stale" ? "warn" : "neutral";
+      const icon = c.code === "agree" ? "✓" : c.code === "differ" || c.code === "stale" ? "!" : "–";
       card.append(el("div", { class: "fp-verdict" },
         el("span", { class: `verdict ${cls}`, style: "margin-top:0" }, el("span", { class: "ico", "aria-hidden": "true", text: icon }), c.verdict)));
       target.append(card);

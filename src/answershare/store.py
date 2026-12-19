@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS runs (
     finished_at  TEXT,
     engines      TEXT NOT NULL,
     samples      INTEGER NOT NULL,
-    label        TEXT NOT NULL DEFAULT ''
+    label        TEXT NOT NULL DEFAULT '',
+    questions    TEXT
 );
 CREATE TABLE IF NOT EXISTS answers (
     id             INTEGER PRIMARY KEY,
@@ -61,6 +62,11 @@ class Store:
         self.db = sqlite3.connect(self.path)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+        # Databases made before runs remembered their --questions get the column added.
+        # NULL there means the run asked every question.
+        if "questions" not in {r["name"] for r in self.db.execute("PRAGMA table_info(runs)")}:
+            self.db.execute("ALTER TABLE runs ADD COLUMN questions TEXT")
+            self.db.commit()
 
     def close(self) -> None:
         self.db.close()
@@ -73,11 +79,14 @@ class Store:
 
     # runs -----------------------------------------------------------------
     def new_run(
-        self, engines: tuple[str, ...], samples: int, label: str = "", started_at: str = ""
+        self, engines: tuple[str, ...], samples: int, label: str = "", started_at: str = "",
+        questions: tuple[str, ...] | None = None,
     ) -> int:
+        """`questions`: the ids a run is limited to, or None when it asks every question."""
         cur = self.db.execute(
-            "INSERT INTO runs (started_at, engines, samples, label) VALUES (?, ?, ?, ?)",
-            (started_at or now_iso(), ",".join(engines), samples, label),
+            "INSERT INTO runs (started_at, engines, samples, label, questions) VALUES (?, ?, ?, ?, ?)",
+            (started_at or now_iso(), ",".join(engines), samples, label,
+             json.dumps(list(questions)) if questions is not None else None),
         )
         self.db.commit()
         return int(cur.lastrowid)
@@ -98,6 +107,7 @@ class Store:
                 engines=tuple(e for e in r["engines"].split(",") if e),
                 samples=r["samples"],
                 label=r["label"],
+                questions=tuple(json.loads(r["questions"])) if r["questions"] else None,
             )
             for r in rows
         ]

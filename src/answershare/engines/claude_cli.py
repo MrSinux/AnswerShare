@@ -180,8 +180,9 @@ class ClaudeCodeEngine:
         binary = self._bin()
         status = self._auth_status(binary)
         if status is None:
-            return (f"Claude Code headless ({self.model}) at {binary}. This version can't report its "
-                    "sign-in, so the first answer is checked instead (no call made)")
+            return (f"Claude Code headless ({self.model}) at {binary}. `claude auth status` couldn't be "
+                    "read, so the sign-in isn't confirmed yet: a run will start, the first answer is "
+                    "checked instead, and the run stops there if it used an API key (no call made)")
         if not status.get("loggedIn"):
             raise EngineUnavailable("Claude Code isn't signed in. Run: claude auth login")
         method, provider = status.get("authMethod"), status.get("apiProvider") or "firstParty"

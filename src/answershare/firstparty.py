@@ -16,6 +16,7 @@ from __future__ import annotations
 import csv
 import glob
 import math
+import os
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -23,6 +24,9 @@ from pathlib import Path
 from .config import FirstPartySeries, Project
 
 SNAPSHOT_GAP_DAYS = 26
+DELIMITERS = (",", ";", "\t")
+# A summary row some exports add under the daily rows. It is skipped, not read as a day.
+SUMMARY_WORDS = ("total", "totals", "grand total", "sum", "summary")
 
 
 @dataclass
@@ -115,10 +119,26 @@ def _read_text(path: str) -> str:
 
 
 def newest_match(pattern: str, root: Path) -> str | None:
-    p = Path(pattern)
-    full = str(p if p.is_absolute() else root / p)
+    """The last file, by name, that the pattern matches. Only the pattern is a glob: brackets
+    and stars in the project folder's own path are taken as plain characters."""
+    full = pattern if Path(pattern).is_absolute() else os.path.join(glob.escape(str(root)), pattern)
     matches = sorted(glob.glob(full))
     return matches[-1] if matches else None
+
+
+def _reader(lines: list[str], wanted: set[str]) -> csv.DictReader:
+    """Read as comma-separated, or as semicolon- or tab-separated if that is what finds the
+    columns (spreadsheets in many countries export with semicolons)."""
+    for delimiter in DELIMITERS:
+        reader = csv.DictReader(lines, delimiter=delimiter)
+        if wanted <= {(f or "").strip() for f in reader.fieldnames or []}:
+            reader.fieldnames = [(f or "").strip() for f in reader.fieldnames]
+            return reader
+    return csv.DictReader(lines)
+
+
+def _is_summary(cell: str) -> bool:
+    return (cell or "").strip().rstrip(":").casefold() in SUMMARY_WORDS
 
 
 def load_series(spec: FirstPartySeries, root: Path) -> SeriesResult:
@@ -135,12 +155,13 @@ def load_series(spec: FirstPartySeries, root: Path) -> SeriesResult:
         return empty
     # Some exports (GA4) start with comment lines; skip them and blank lines.
     lines = [ln for ln in text.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
-    reader = csv.DictReader(lines)
+    reader = _reader(lines, {spec.date_column, spec.value_column})
     missing = {spec.date_column, spec.value_column} - set(reader.fieldnames or [])
     if missing:
         empty.error = f"{Path(path).name} has no column {', '.join(sorted(missing))}"
         return empty
-    kept = [r for r in reader if all((r.get(k) or "").strip() == v for k, v in spec.where)]
+    kept = [r for r in reader if all((r.get(k) or "").strip() == v for k, v in spec.where)
+            and not _is_summary(r.get(spec.date_column))]
     fmt, unreadable = _date_format([r.get(spec.date_column) or "" for r in kept])
     if unreadable:
         empty.error = (f"{len(unreadable)} of {len(kept)} dates in {Path(path).name} aren't in one "
