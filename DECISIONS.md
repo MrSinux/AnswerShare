@@ -34,6 +34,18 @@ Changes between runs use the same idea: the wider of Newcombe's interval for a
 difference and a paired bootstrap over the questions both runs asked. Bootstraps use a
 fixed seed, so the same data always gives the same numbers.
 
+One report makes many comparisons: five brands, two measures, three engine views, against
+two earlier runs is 60. At 95%, about three of 60 ranges leave out zero by luck, and an
+early version of the demo duly called a rival's change "real" although the simulation never
+moved it. So a change is called real only if its range leaves out zero **and** it passes a
+Benjamini-Hochberg check (5% false discoveries). The comparisons are split into two groups,
+decided before looking at any data: the brand's headline (all engines together, named and
+cited, against each earlier run: four comparisons), and everything else. A single group of
+60 would make the headline almost impossible to move with ten questions; keeping the
+headline small spends the evidence on the question the memo's bottom line answers.
+The cost: with ten questions, only large changes are called real. In the demo, citations
+rising from 2% to 25% pass; the naming rate rising from 30% to 48% does not.
+
 ## 4. Only count questions that don't already name the brand
 
 "Is Ledgerline any good?" will always mention Ledgerline. Counting it would inflate the
@@ -70,10 +82,12 @@ ChatGPT, Perplexity and Google's AI Overviews have no free way to be probed live
 they are not called. They are covered indirectly by the first-party check (8): GA4 shows
 visits from ChatGPT and other assistants, and Search Console shows Google AI impressions.
 
-The Claude adapter has three guards so it can never turn into a bill: it removes API-key
-variables from the child process and stops if Claude Code still reports an API-key
-sign-in; it stops if the plan reports paid extra usage; and it stops when plan usage
-passes a set share (80% by default). Gemini's free tier answers "quota exhausted" instead
+The Claude adapter has three guards to keep it on the plan. Before the first question it
+removes API-key variables from the child process and asks `claude auth status` (no model
+call) whether Claude Code is signed in to a Claude plan; any sign-in that bills per call
+stops the run before anything is asked. During the run it stops as soon as an answer
+reports paid extra usage, or plan usage at or above a set share (80% by default). Those
+two are read from the answers, so the answer that reports them has already been made. Gemini's free tier answers "quota exhausted" instead
 of charging, as long as billing stays off on the key's project, which AnswerShare can't
 see, so the README says so plainly.
 

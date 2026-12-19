@@ -2,7 +2,7 @@
 
 Run of 2026-12-14 · 72 answers · Gemini, Claude
 
-**Bottom line:** AI answers name Ledgerline more often: 30% of answers on 2026-11-16, 48% now. That's bigger than the noise. PayNest is still named in 83% (±10).
+**Bottom line:** AI answers name Ledgerline in 48% (±15) of answers, against 83% (±10) for PayNest, with no change beyond the noise. But they cite its site more often: 2% of answers on 2026-11-16, 25% now, which is bigger than the noise.
 
 ## Where you stand
 
@@ -18,17 +18,13 @@ Counted over the 10 of 12 questions that don't name Ledgerline. Ranges are 95%.
 
 **Since 2026-11-16**
 
-- **Real:** Gemini cites the site of Ledgerline: 3% to 37% (95% range +13 to +53 points).
 - **Real:** Gemini and Claude together cite the site of Ledgerline: 2% to 25% (95% range +10 to +38 points).
-- **Real:** Claude names Ledgerline: 13% to 37% (95% range +1 to +43 points).
-- **Real:** Gemini and Claude together name Ledgerline: 30% to 48% (95% range +0.9 to +34 points).
-- **Real:** Gemini and Claude together name PayNest: 67% to 83% (95% range +0.3 to +32 points).
-- Biggest move within the noise (don't act on it yet): Claude names Kopra HR: 53% to 33% (95% range -40 to +3 points).
+- Biggest move not called real (don't act on it yet): Gemini cites the site of Ledgerline: 3% to 37% (95% range +13 to +53 points). Its range leaves out zero, but it doesn't pass the check that counts every comparison made.
 
 **Since 2026-12-07**
 
 - Nothing moved beyond the noise.
-- Biggest move within the noise (don't act on it yet): Gemini cites the site of Staffwell: 12% to 27% (95% range -4 to +34 points).
+- Biggest move not called real (don't act on it yet): Gemini cites the site of Staffwell: 12% to 27% (95% range -4 to +34 points).
 
 ## Do this Monday
 
@@ -45,4 +41,4 @@ Counted over the 10 of 12 questions that don't name Ledgerline. Ranges are 95%.
 
 ## How to read this
 
-Each question was asked 3 times per engine, because AI answers change from one try to the next. "Named" means the answer's text names the brand; "cited" means the engine listed the brand's site as a source. A change is called real only when its 95% range doesn't include zero. Counting is done by fixed rules, not by AI.
+Each question was asked 3 times per engine, because AI answers change from one try to the next. "Named" means the answer's text names the brand; "cited" means the engine listed the brand's site as a source. A change is called real only when its 95% range leaves out zero and it passes a Benjamini-Hochberg check, because with many comparisons a few ranges leave out zero by luck. Your brand's 4 headline comparisons (all engines together) are checked as one group, and the 56 breakdowns (each engine, each rival) as another. Counting is done by fixed rules, not by AI.

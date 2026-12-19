@@ -5,6 +5,7 @@ Written by rules, not by AI, so every sentence traces back to a number in the re
 
 from __future__ import annotations
 
+import math
 from collections import Counter
 
 ENGINE_NAMES = {"all": "All engines", "gemini": "Gemini", "claude": "Claude"}
@@ -16,17 +17,22 @@ def engine_name(e: str) -> str:
     return ENGINE_NAMES.get(e, e.title())
 
 
+def whole(v: float) -> int:
+    """Round half up, the way the dashboard's Math.round does, so both show the same number."""
+    return math.floor(v + 0.5)
+
+
 def pct(x: float | None) -> str:
-    return "n/a" if x is None else f"{x * 100:.0f}%"
+    return "n/a" if x is None else f"{whole(x * 100)}%"
 
 
 def pm(rate: dict) -> str:
-    return f"{pct(rate['rate'])} (±{(rate['hi'] - rate['lo']) * 50:.0f})"
+    return f"{pct(rate['rate'])} (±{whole((rate['hi'] - rate['lo']) * 50)})"
 
 
 def points(x: float) -> str:
     v = x * 100
-    return f"{v:+.1f}" if abs(v) < 1 else f"{v:+.0f}"
+    return f"{v:+.1f}" if abs(v) < 1 else f"{whole(v):+d}"
 
 
 def _top_rival(metrics: dict, rivals: list[str]) -> tuple[str, dict] | None:
@@ -50,6 +56,7 @@ def _direction(change: dict | None) -> str:
 
 def build_memo(report: dict, max_actions: int = 6) -> str:
     p = report["project"]
+    tries = report["runs"][-1].get("samples") or p["samples"]  # this run's, not the file's
     brand = p["brand"]["name"]
     rivals = [r["name"] for r in p["rivals"]]
     if report.get("empty"):
@@ -69,14 +76,19 @@ def build_memo(report: dict, max_actions: int = 6) -> str:
     trend = report.get("changes_baseline") or {}
     allm = metrics["all"][brand]
     rival = _top_rival(metrics["all"], rivals)
-    move, since, ch = "unknown", None, None
-    for chg, run in ((trend, base_run), (changes, prev)):
-        d = _direction((chg.get("all") or {}).get(brand, {}).get("mention"))
-        if run and d in ("up", "down"):
-            move, since, ch = d, run, chg["all"][brand]["mention"]
-            break
-        if run and move == "unknown":
-            move = d
+
+    def headline_move(metric: str) -> tuple[str, dict | None, dict | None]:
+        move, since, ch = "unknown", None, None
+        for chg, run in ((trend, base_run), (changes, prev)):
+            d = _direction((chg.get("all") or {}).get(brand, {}).get(metric))
+            if run and d in ("up", "down"):
+                return d, run, chg["all"][brand][metric]
+            if run and move == "unknown":
+                move = d
+        return move, since, ch
+
+    move, since, ch = headline_move("mention")
+    c_move, c_since, c_ch = headline_move("citation")
     if move in ("up", "down"):
         word = "more" if move == "up" else "less"
         bottom = (f"AI answers name {brand} {word} often: {pct(ch['before'])} of answers on "
@@ -90,6 +102,12 @@ def build_memo(report: dict, max_actions: int = 6) -> str:
         elif rival:
             bottom += ", and name none of your tracked rivals either"
         bottom += "." if move == "unknown" else ", with no change beyond the noise."
+    if c_move in ("up", "down"):
+        word = "more" if c_move == "up" else "less"
+        lead = "Its site is also" if move == c_move else "But they"
+        verb = "cited" if move == c_move else "cite its site"
+        bottom += (f" {lead} {verb} {word} often: {pct(c_ch['before'])} of answers on "
+                   f"{c_since['date']}, {pct(c_ch['after'])} now, which is bigger than the noise.")
     lines += [f"# AnswerShare memo: {p['name']}", "",
               f"Run of {latest['date']} · {latest['answers']} answers · "
               f"{', '.join(engine_name(e) for e in engines)}", "",
@@ -126,13 +144,16 @@ def build_memo(report: dict, max_actions: int = 6) -> str:
                         verb = {"mention": "names", "citation": "cites the site of"}[metric]
                     text = (f"{who} {verb} {b}: {pct(c['before'])} to {pct(c['after'])} "
                             f"(95% range {points(c['lo'])} to {points(c['hi'])} points)")
+                    if not c["real"] and c.get("clear_of_zero"):
+                        text += (". Its range leaves out zero, but it doesn't pass the check that "
+                                 "counts every comparison made")
                     (real if c["real"] else noise).append((abs(c["diff"]), text))
         out = [f"**Since {since['date']}**", ""]
         out += [f"- **Real:** {t}." for _, t in sorted(real, reverse=True)[:5]]
         if not real:
             out.append("- Nothing moved beyond the noise.")
         if noise:
-            out.append(f"- Biggest move within the noise (don't act on it yet): "
+            out.append(f"- Biggest move not called real (don't act on it yet): "
                        f"{sorted(noise, reverse=True)[0][1]}.")
         return [*out, ""]
 
@@ -229,7 +250,7 @@ def build_memo(report: dict, max_actions: int = 6) -> str:
                  f"{'time' if more == 1 else 'times'} in this run.") if more else ""
         actions.append(
             f"**{engine_name(e)} read {url or f'a {brand} page'} but didn't cite it** for \"{q}\" "
-            f"in {n} of {p['samples']} tries. Put the direct answer near the top of that page.{extra}"
+            f"in {n} of {tries} tries. Put the direct answer near the top of that page.{extra}"
         )
 
     lines += ["## Do this Monday", ""]
@@ -244,18 +265,26 @@ def build_memo(report: dict, max_actions: int = 6) -> str:
     if checks:
         lines += ["## Does your own data agree?", ""]
         for c in checks:
+            if c["code"] == "error":
+                lines.append(f"- **{c['name']}:** couldn't read the file. {c['error']}")
+                continue
             detail = f"{c['last']:,.0f} in the {c['window']}"
             if c["change"] is not None:
-                detail += f", {c['change'] * 100:+.0f}% on {c['versus']}"
+                detail += f", {whole(c['change'] * 100):+d}% on {c['versus']}"
             lines.append(f"- **{c['name']}:** {detail}. {c['verdict']}")
         lines.append("")
 
     lines += [
         "## How to read this", "",
-        f"Each question was asked {p['samples']} times per engine, because AI answers change "
+        f"Each question was asked {tries} times per engine, because AI answers change "
         "from one try to the next. \"Named\" means the answer's text names the brand; \"cited\" "
         "means the engine listed the brand's site as a source. A change is called real only "
-        "when its 95% range doesn't include zero. Counting is done by fixed rules, not by AI.",
+        "when its 95% range leaves out zero and it passes a Benjamini-Hochberg check, because "
+        "with many comparisons a few ranges leave out zero by luck. Your brand's "
+        f"{(report.get('comparisons') or {}).get('headline', 0)} headline comparisons (all engines "
+        "together) are checked as one group, and the "
+        f"{(report.get('comparisons') or {}).get('breakdowns', 0)} breakdowns (each engine, each "
+        "rival) as another. Counting is done by fixed rules, not by AI.",
         "",
     ]
     return "\n".join(lines)
@@ -269,6 +298,17 @@ def _versus(s: dict) -> str:
     return f"the {prev} export" if prev else "the export before"
 
 
+def _probe_direction(named: dict | None, cited: dict | None) -> str:
+    """Up or down if either measure moved for real (and they don't disagree)."""
+    moves = {_direction(named), _direction(cited)}
+    if moves == {"unknown"}:
+        return "unknown"
+    real = moves & {"up", "down"}
+    if len(real) == 1:
+        return real.pop()
+    return "mixed" if real else "flat"
+
+
 def firstparty_verdicts(report: dict) -> list[dict]:
     """Compare each first-party series with the probes over the same four weeks."""
     if report.get("empty"):
@@ -278,9 +318,12 @@ def firstparty_verdicts(report: dict) -> list[dict]:
     out = []
     for s in report.get("firstparty", []):
         if s.get("error"):
+            out.append({"name": s["name"], "kind": s["kind"], "code": "error", "error": s["error"],
+                        "verdict": f"Couldn't read it: {s['error']}"})
             continue
         hint = s["engine_hint"] if s["engine_hint"] in compare else "all"
-        probe = _direction((compare.get(hint) or {}).get(brand, {}).get("mention"))
+        row = (compare.get(hint) or {}).get(brand, {})
+        probe = _probe_direction(row.get("mention"), row.get("citation"))
         probes = "the probes" if hint == "all" else f"the {engine_name(hint)} probes"
         if s["change"] is None:
             own = "flat" if s["previous"] == s["last"] and s["previous"] is not None else "unknown"

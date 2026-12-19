@@ -20,6 +20,7 @@ from .models import Answer, Run
 from .store import Store
 
 ALL = "all"
+FALSE_DISCOVERY_RATE = 0.05
 
 
 def _date(iso: str) -> str:
@@ -89,6 +90,9 @@ def _metrics(scored: Scored, project: Project, unprompted: dict, seed: int) -> d
 
 def _matrix(scored: Scored, project: Project, unprompted: dict) -> list[dict]:
     focus = project.brand.name
+    cells: dict[tuple[str, str], list] = {}
+    for a, h in zip(scored.answers, scored.hits, strict=True):
+        cells.setdefault((a.question_id, a.engine), []).append(h)
     rows = []
     for q in project.questions:
         row = {
@@ -101,9 +105,7 @@ def _matrix(scored: Scored, project: Project, unprompted: dict) -> list[dict]:
         for engine in scored.engines():
             k = n = cited = 0
             rivals: Counter = Counter()
-            for a, h in zip(scored.answers, scored.hits, strict=True):
-                if a.question_id != q.id or a.engine != engine:
-                    continue
+            for h in cells.get((q.id, engine), []):
                 n += 1
                 k += int(h[focus].mentioned)
                 cited += int(h[focus].cited)
@@ -229,6 +231,29 @@ def _changes(project: Project, before: Scored, after: Scored, engines: list[str]
     return out
 
 
+def _call_real_changes(focus: str, *tables: dict) -> dict:
+    """A report compares every brand, metric and engine against two earlier runs, so some
+    95% ranges leave out zero by luck alone. A change is called real only if it also passes
+    a Benjamini-Hochberg check (5% false discoveries) within its family:
+
+    - headline: the tracked brand, all engines together (named and cited, against each
+      earlier run), the few comparisons the bottom line rests on;
+    - breakdowns: everything else (each engine on its own, and every rival).
+
+    Returns how many comparisons each family held."""
+    families: dict[str, list[dict]] = {"headline": [], "breakdowns": []}
+    for table in tables:
+        for engine, brands in table.items():
+            for brand, row in brands.items():
+                family = "headline" if engine == ALL and brand == focus else "breakdowns"
+                families[family] += [row[m] for m in ("mention", "citation") if row.get(m)]
+    for found in families.values():
+        passed = stats.benjamini_hochberg([c["p"] for c in found], q=FALSE_DISCOVERY_RATE)
+        for c, ok in zip(found, passed, strict=True):
+            c["real"] = bool(ok and c["clear_of_zero"])
+    return {name: len(found) for name, found in families.items()}
+
+
 def _baseline(runs: list[Run], days: int = 28) -> Run | None:
     """The run closest to four weeks before the latest one, to line up with the 28-day
     windows that first-party tools report. None if there are fewer than three runs."""
@@ -264,7 +289,7 @@ def build_report(project: Project, store: Store, include_answers: bool = True) -
 
     scored_runs = {r.id: Scored(project, store.answers(r.id)) for r in runs}
     base["runs"] = [
-        {"id": r.id, "date": _date(r.started_at), "label": r.label,
+        {"id": r.id, "date": _date(r.started_at), "label": r.label, "samples": r.samples,
          "engines": scored_runs[r.id].engines(), "answers": len(scored_runs[r.id].answers),
          "errors": len(store.answers(r.id, include_errors=True)) - len(scored_runs[r.id].answers)}
         for r in runs
@@ -286,10 +311,11 @@ def build_report(project: Project, store: Store, include_answers: bool = True) -
             if e != ALL and e not in sc.engines():
                 continue
             for i, b in enumerate(project.brands):
+                # Same seeds and rounds as _metrics, so the latest point equals the headline.
                 m = stats.rate(list(sc.groups(b.name, e, "mention", unprompted).values()),
-                               seed=r.id * 101 + i, iters=400)
+                               seed=r.id + 31 * i)
                 c = stats.rate(list(sc.groups(b.name, e, "citation", unprompted).values()),
-                               seed=r.id * 103 + i, iters=400)
+                               seed=r.id + 31 * i + 7)
                 history[e][b.name].append({"run": r.id, "date": _date(r.started_at),
                                            "mention": m.as_dict(), "citation": c.as_dict()})
     base["history"] = history
@@ -300,6 +326,7 @@ def build_report(project: Project, store: Store, include_answers: bool = True) -
     base["baseline_run"] = baseline.id if baseline else None
     base["changes_baseline"] = _changes(project, scored_runs[baseline.id], s_latest, engines,
                                         unprompted, latest.id + 1) if baseline else {}
+    base["comparisons"] = _call_real_changes(project.brand.name, base["changes"], base["changes_baseline"])
     base["matrix"] = _matrix(s_latest, project, unprompted)
     base["sources"] = _sources(s_latest, project, unprompted)
     base["near_misses"] = _near_misses(s_latest, project)
