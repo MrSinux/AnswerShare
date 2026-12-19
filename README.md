@@ -94,6 +94,8 @@ uv run answershare site              # the dashboard, in site-build/
 **Gemini key.** Set `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) in your shell, or keep it in a `.env` file that you never commit and run with `uv run --env-file .env answershare ...`. On Windows you can store it in Credential Manager instead, so it is never in a file: `cmdkey /generic:AnswerShare/gemini /user:gemini /pass`.
 Keep billing off on the key's Google Cloud project. With billing off, the free tier answers "quota exhausted" when you run out; with billing on, the same calls are charged. AnswerShare can't see which one your project is set to.
 
+**Models.** Both can be changed in the project file, under `[engines.gemini]` and `[engines.claude]`, for example when Google retires a model.
+
 **Claude Code.** AnswerShare uses `ANSWERSHARE_CLAUDE_BIN` if you set it, otherwise `claude` on your `PATH`, otherwise the newest copy inside the VS Code, VS Code Insiders or Cursor extension folders. Each question runs in a new empty folder with `--safe-mode`, no MCP servers, slash commands off and only the WebSearch tool, so nothing on your machine can shape the answer. Three guards stop the run rather than ever spend money:
 
 - API-key variables are removed from the child process, and the run stops if Claude Code still reports an API-key sign-in;
@@ -182,7 +184,7 @@ Ten questions, three tries and two engines give ranges of roughly ±15 points. T
 | Storage | SQLite, one file per project |
 | Dashboard | One HTML page, one stylesheet and plain JavaScript drawing SVG; data in `data.js` so it opens from disk |
 | Windows key storage | Credential Manager, read with `ctypes` |
-| Tooling | [uv](https://docs.astral.sh/uv/), pytest (32 tests), Ruff |
+| Tooling | [uv](https://docs.astral.sh/uv/), pytest, Ruff; one test file rebuilds the demo and checks every number in this README against it |
 | CI | GitHub Actions on Ubuntu (Python 3.11 and 3.14) and Windows (3.14): lint, tests, a script check of the dashboard, a demo build, and a gitleaks scan of every commit |
 
 ## Project structure
@@ -207,6 +209,14 @@ src/answershare/
 examples/demo/    the demo's project file, first-party CSVs and memo
 tests/            counting rules, statistics, both engines (with fakes), first-party, the whole pipeline
 ```
+
+## What has been tested
+
+- **The Claude engine has run for real:** 84 answers on 17 December 2026 for three real projects, on Windows 11 with Claude Code 2.1 signed in to a Claude plan, with no errors and no guard stops.
+- **The Gemini engine has not made a live call yet.** It is built on Google's SDK and tested against a stand-in that returns the SDK's response shapes. Whether Google Search grounding is still on the free tier for `gemini-2.5-flash` is confirmed only by a first real run; if it isn't, `run --engines claude` works on its own.
+- **Everything between the engines and the outputs** (counting rules, statistics, the memo, first-party files, resume, the dashboard data) is covered by the tests, which run in CI on Ubuntu with Python 3.11 and 3.14 and on Windows with Python 3.14. macOS hasn't been tested.
+- **The dashboard** has been checked in Chromium, in light and dark, by keyboard alone and with reduced motion. Other browsers haven't been tested.
+- **The demo is simulated.** Its engines are stand-ins with fixed seeds, run through the real pipeline, so it shows how the numbers behave, not how real engines answer.
 
 ## Limits
 
