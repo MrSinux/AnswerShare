@@ -369,7 +369,9 @@ def firstparty_verdicts(report: dict) -> list[dict]:
     if report.get("empty"):
         return []
     brand = report["project"]["brand"]["name"]
-    compare = report.get("changes_baseline") or report.get("changes") or {}
+    # Only a run about four weeks back lines up with 28-day first-party windows; with no such
+    # run there is no verdict, rather than one against a run days or months away.
+    compare = report.get("changes_baseline") or {}
     out = []
     for s in report.get("firstparty", []):
         if s.get("error"):
@@ -397,6 +399,9 @@ def firstparty_verdicts(report: dict) -> list[dict]:
                 verdict = "Not enough of your own data to compare yet."
             elif len(report.get("runs", [])) < 2:
                 verdict = "Compare with the probes after the next run."
+            elif not report.get("baseline_run"):
+                verdict = ("No run sits about four weeks before the latest one (21 to 35 days back), "
+                           "so this isn't set against the probes yet.")
             else:
                 verdict = "Can't compare yet."
         elif probe == own:

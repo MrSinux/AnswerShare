@@ -150,6 +150,25 @@ def test_an_engine_that_stopped_part_way_is_compared_on_the_questions_it_answere
     assert together["before"] < 0.25 and not together["real"]
 
 
+def test_an_engine_that_stopped_part_way_through_its_tries_weighs_the_same_in_both_runs(project_file):
+    project = load_project(project_file)
+    with Store(project.db_path) as store:
+        first = add_run(store, "2026-12-01", {"gemini": 0.9, "claude": 0.1})
+        said = {(a.question_id, a.sample): a.text for a in store.answers(first) if a.engine == "gemini"}
+        run_id = add_run(store, "2026-12-08", {"claude": 0.1})
+        # Gemini goes round the questions once, starts the second round, then hits its quota,
+        # answering those tries just as it did the week before.
+        for q, s in [(q, s) for s in (1, 2) for q in QUESTION_IDS][:10]:
+            store.add_answer(Answer(run_id, q, "gemini", s, "fake", said[q, s], [], [], [], "2026-12-08", 1))
+        report = build_report(project, store)
+    together = report["changes"]["all"]["Acme"]["mention"]
+    # Both runs are cut to the same 10 Gemini tries and 30 Claude tries, so nothing moved,
+    # although Gemini (which names Acme 90% of the time) answered a third as often.
+    assert together["after"] == pytest.approx(together["before"])
+    assert not together["real"] and not together["clear_of_zero"]
+    assert "less often" not in build_memo(report)
+
+
 # --- 6. odd URLs --------------------------------------------------------------------------------
 
 
@@ -277,6 +296,23 @@ def test_a_stale_export_is_dated_and_not_given_a_verdict(project_file, tmp_path)
     line = next(ln for ln in build_memo(report).splitlines() if ln.startswith("- **Bing:**"))
     assert line == ("- **Bing:** 56 in the 28 days to 2025-03-28. This data ends 613 days before the latest "
                     "run (2026-12-01), so it isn't compared with the probes. Export it again.")
+
+
+def test_no_first_party_verdict_without_a_run_about_four_weeks_back(project_file, tmp_path):
+    project_file.write_text(PROJECT + '[[firstparty]]\nname = "Bing"\nfile = "bing.csv"\n'
+                            'date_column = "Date"\nvalue_column = "Citations"\n', encoding="utf-8")
+    days = [f"2026-{m:02d}-{d:02d}" for m, last in ((10, 31), (11, 30), (12, 7)) for d in range(1, last + 1)]
+    rows = [f"{d},{3 if d >= '2026-11-10' else 1}" for d in days]
+    (tmp_path / "bing.csv").write_text("Date,Citations\n" + "\n".join(rows) + "\n", encoding="utf-8")
+    project = load_project(project_file)
+    with Store(project.db_path) as store:
+        add_run(store, "2026-12-01", {"claude": 0.0})
+        add_run(store, "2026-12-08", {"claude": 1.0})  # a week later: no run 21 to 35 days back
+        report = build_report(project, store)
+    check = firstparty_verdicts(report)[0]
+    assert report["baseline_run"] is None and check["change"] > 0.10
+    assert check["code"] == "unknown"
+    assert check["verdict"].startswith("No run sits about four weeks before the latest one")
 
 
 # --- 10. "±" never implies a share below 0% or above 100% ---------------------------------------

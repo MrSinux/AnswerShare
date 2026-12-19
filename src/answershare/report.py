@@ -46,15 +46,17 @@ class Scored:
         for a, h in zip(self.answers, self.hits, strict=True):
             if brand not in unprompted.get(a.question_id, ()):
                 continue
-            hit = h[brand]
-            value = {
-                "mention": hit.mentioned,
-                "citation": hit.cited,
-                "top": hit.position == 1,
-            }[metric]
-            out[a.question_id, a.engine][0] += int(value)
+            out[a.question_id, a.engine][0] += int(_value(h[brand], metric))
             out[a.question_id, a.engine][1] += 1
         return {cell: (k, n) for cell, (k, n) in out.items()}
+
+    def tries(self, brand: str, metric: str, unprompted: dict) -> dict:
+        """{(question_id, engine): {try number: hit}} over questions that don't name the brand."""
+        out: dict[tuple[str, str], dict[int, bool]] = defaultdict(dict)
+        for a, h in zip(self.answers, self.hits, strict=True):
+            if brand in unprompted.get(a.question_id, ()):
+                out[a.question_id, a.engine][a.sample] = _value(h[brand], metric)
+        return dict(out)
 
     def groups(self, brand: str, engine: str, metric: str, unprompted: dict,
                only: tuple[str, ...] | None = None) -> dict:
@@ -62,6 +64,25 @@ class Scored:
         engine "all", `only` keeps just those engines."""
         return _by_question(self.cells(brand, metric, unprompted),
                             lambda q, e: (e == engine) if engine != ALL else (only is None or e in only))
+
+
+def _value(hit, metric: str) -> bool:
+    return {"mention": hit.mentioned, "citation": hit.cited, "top": hit.position == 1}[metric]
+
+
+def _same_tries(was: dict, now: dict, keep) -> tuple[dict, dict]:
+    """Both runs cut down to the tries they share: for each question and engine pair, only the
+    try numbers both runs hold. An engine that stopped part-way in one run then weighs the same
+    in the other, so the pooled rate can't move just because the mix of engines changed."""
+    cut_was, cut_now = {}, {}
+    for cell in was.keys() & now.keys():
+        if not keep(*cell):
+            continue
+        same = was[cell].keys() & now[cell].keys()
+        if same:
+            cut_was[cell] = (sum(was[cell][t] for t in same), len(same))
+            cut_now[cell] = (sum(now[cell][t] for t in same), len(same))
+    return cut_was, cut_now
 
 
 def _by_question(cells: dict, keep) -> dict:
@@ -238,29 +259,29 @@ def _answers(scored: Scored) -> list[dict]:
 
 def _changes(project: Project, before: Scored, after: Scored, engines: list[str],
              unprompted: dict, seed: int) -> dict:
-    """Changes between two runs, like for like. Each engine is compared over the questions
-    both runs asked it. "All engines" is compared only over the question and engine pairs
-    that both runs hold, so a run that used fewer engines (or lost one to a limit part-way)
-    doesn't look like a change in how often the brand is named. Each "all" comparison lists
-    the engines it rests on."""
+    """Changes between two runs, like for like. Both runs are cut down to the tries they
+    share: the same question and engine pairs, and within each pair the same try numbers.
+    So a run that used fewer engines, or lost one to a limit part-way, doesn't look like a
+    change in how often the brand is named. Each "all" comparison lists the engines it
+    rests on."""
     out: dict = {}
     for e in [ALL, *engines]:
         out[e] = {}
         for i, b in enumerate(project.brands):
             row = {}
             for metric in ("mention", "citation"):
-                was, now = before.cells(b.name, metric, unprompted), after.cells(b.name, metric, unprompted)
-                both = {c for c in was.keys() & now.keys() if was[c][1] and now[c][1]}
-                if e != ALL:
-                    both = {c for c in both if c[1] == e}
+                was, now = _same_tries(
+                    before.tries(b.name, metric, unprompted), after.tries(b.name, metric, unprompted),
+                    lambda q, x, e=e: e == ALL or x == e,
+                )
                 ch = stats.change(
-                    _by_question(was, lambda q, x, both=both: (q, x) in both),
-                    _by_question(now, lambda q, x, both=both: (q, x) in both),
+                    _by_question(was, lambda q, x: True),
+                    _by_question(now, lambda q, x: True),
                     seed=seed * 13 + i,
                 )
                 row[metric] = ch.as_dict() if ch else None
                 if ch and e == ALL:
-                    used = {c[1] for c in both}
+                    used = {c[1] for c in was}
                     row[metric]["engines"] = [x for x in engines if x in used]
             out[e][b.name] = row
     return out
