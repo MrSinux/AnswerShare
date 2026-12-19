@@ -116,10 +116,15 @@ def cmd_run(args) -> int:
         print("No engine is ready, so nothing was asked.")
         return 1
     for name in engines:
-        cost = {"gemini": "free tier, $0", "claude": "uses your Claude plan, $0 extra"}.get(name, "")
+        cost = {"gemini": "billed to your Google Cloud project; 5,000 searches a month free",
+                "claude": "uses your Claude plan, $0 extra"}.get(name, "")
         print(f"  {engine_name(name)}: {plural(calls, 'call')} ({cost})")
     if not args.yes:
-        reply = input("Go ahead? [y/N] ").strip().lower()
+        try:
+            reply = input("Go ahead? [y/N] ").strip().lower()
+        except EOFError:  # no one to answer, e.g. run from a script
+            print("\nNo answer to \"Go ahead?\", so nothing was asked. Add --yes to run without asking.")
+            return 1
         if reply not in ("y", "yes"):
             print("Cancelled.")
             return 1

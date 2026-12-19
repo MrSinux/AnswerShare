@@ -1,8 +1,8 @@
 """Gemini with Google Search grounding, through the official google-genai SDK.
 
-On the free tier of Google AI Studio this costs nothing: keep billing switched off on the
-key's Google Cloud project and the API answers "quota exhausted" instead of charging.
-AnswerShare can't see whether billing is on, so that part is up to you.
+Google Search grounding needs billing on the key's Google Cloud project: in December 2026 the
+free tier refuses it on the models open to new keys. Google bills the searches (the first
+5,000 a month are free) and the model's tokens. To stay at $0, run with Claude alone.
 """
 
 from __future__ import annotations
@@ -18,13 +18,24 @@ from ..detect import host_of
 from ..models import Question, Reply, Source
 from .base import EngineError, EngineUnavailable
 
-DEFAULT_MODEL = "gemini-2.5-flash-lite"
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
 _REDIRECT_HOST = "vertexaisearch.cloud.google.com"
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):  # noqa: D401 - urllib API
         return None
+
+
+def _quota_violations(e) -> list[dict]:
+    """The QuotaFailure entries Google attaches to a 429, if any."""
+    body = getattr(e, "details", None)
+    err = body.get("error", body) if isinstance(body, dict) else {}
+    found: list[dict] = []
+    for item in (err.get("details") or []) if isinstance(err, dict) else []:
+        if isinstance(item, dict) and str(item.get("@type", "")).endswith("QuotaFailure"):
+            found += [v for v in item.get("violations") or [] if isinstance(v, dict)]
+    return found
 
 
 def resolve_redirect(url: str, timeout: float = 8.0) -> str:
@@ -99,6 +110,14 @@ class GeminiEngine:
             except errors.APIError as e:
                 msg = str(e)
                 if e.code == 429:
+                    zero = [v for v in _quota_violations(e) if str(v.get("quotaValue")) == "0"]
+                    if zero:  # waiting won't help: this key's tier allows none of these requests
+                        what = zero[0].get("quotaMetric") or zero[0].get("quotaId") or "this request"
+                        raise EngineUnavailable(
+                            f"Gemini's tier for this key allows no {self.model} requests with Google "
+                            f"Search (quota {what} is 0). That needs billing on the key's Google "
+                            "Cloud project. To run without it, use --engines claude"
+                        ) from None
                     if re.search(r"per ?day|PerDay|daily", msg, re.IGNORECASE):
                         raise EngineUnavailable(
                             "Gemini's free daily quota is used up; try again tomorrow"
@@ -107,12 +126,25 @@ class GeminiEngine:
                         attempt += 1
                         time.sleep(30 * attempt)
                         continue
+                    said = (getattr(e, "message", None) or msg).split(". For more information")[0]
+                    raise EngineUnavailable(
+                        f"Gemini still refused for quota after {attempt + 1} tries ({said}). "
+                        "Finish later with --resume"
+                    ) from None
                 if e.code in (500, 502, 503, 504) and attempt < self.max_retries:
                     attempt += 1
                     time.sleep(10 * attempt)
                     continue
                 if e.code in (401, 403):
                     raise EngineUnavailable(f"Gemini refused the key ({e.code})") from None
+                if e.code == 402:
+                    raise EngineUnavailable(
+                        "Gemini refused the call for payment (402): the key's project has no prepaid "
+                        "credits or billing, so nothing was charged. To run at $0, use --engines claude"
+                    ) from None
+                if e.code == 404:
+                    said = (getattr(e, "message", None) or msg).split(". We recommend")[0]
+                    raise EngineUnavailable(f"Gemini can't use {self.model} with this key: {said}") from None
                 raise EngineError(f"Gemini error {e.code}: {msg[:300]}") from None
 
         text = resp.text or ""

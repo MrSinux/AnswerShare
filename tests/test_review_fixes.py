@@ -415,7 +415,7 @@ def test_a_total_row_is_skipped_but_other_unreadable_dates_are_still_reported(tm
 
 
 def test_gemini_defaults_to_a_model_with_free_grounding_and_names_its_version(monkeypatch):
-    assert gemini.DEFAULT_MODEL == "gemini-2.5-flash-lite"
+    assert gemini.DEFAULT_MODEL == "gemini-3.5-flash-lite"
     seen = {}
 
     class Opener:
@@ -441,3 +441,79 @@ def test_a_gemini_answer_without_grounding_counts_as_no_citations(candidate):
     reply = engine.ask(Question("q", "Which tool?"))
     assert reply.text == "Bolt is popular." and reply.sources == [] and reply.search_queries == []
     assert reply.raw["grounded"] is False
+
+
+def test_run_without_anyone_to_answer_go_ahead_asks_nothing(project_file, monkeypatch, capsys):
+    def no_input(prompt=""):
+        raise EOFError
+    monkeypatch.setattr("builtins.input", no_input)
+    monkeypatch.setattr(cli, "_engines", lambda project, names: (["claude"], []))
+    called = []
+    monkeypatch.setattr(cli, "run_questions", lambda *a, **k: called.append(1))
+    assert main(["run", "-p", str(project_file)]) == 1
+    assert not called
+    assert "nothing was asked. Add --yes" in capsys.readouterr().out
+
+
+def _gemini_error(code, message, details=()):
+    from google.genai import errors
+    return errors.APIError(code, {"error": {"code": code, "message": message, "details": list(details)}})
+
+
+def test_a_zero_gemini_quota_stops_at_once_with_the_reason(monkeypatch):
+    pytest.importorskip("google.genai")
+    from answershare.engines.base import EngineUnavailable
+    slept = []
+    monkeypatch.setattr(gemini.time, "sleep", slept.append)
+    engine = gemini.GeminiEngine(model="gemini-3.5-flash-lite", resolve_sources=False)
+    quota = {"@type": "type.googleapis.com/google.rpc.QuotaFailure",
+             "violations": [{"quotaMetric": "generativelanguage.googleapis.com/search_grounding_requests",
+                             "quotaValue": "0"}]}
+
+    def refuse(**kw):
+        raise _gemini_error(429, "You exceeded your current quota.", [quota])
+    engine._client = NS(models=NS(generate_content=refuse))
+    with pytest.raises(EngineUnavailable, match=r"grounding_requests is 0\)\. That needs billing on the key"):
+        engine.ask(Question("q", "Which tool?"))
+    assert slept == []  # no point waiting for a quota of zero
+
+
+def test_a_model_closed_to_new_keys_says_so(monkeypatch):
+    pytest.importorskip("google.genai")
+    from answershare.engines.base import EngineUnavailable
+    engine = gemini.GeminiEngine(model="gemini-2.5-flash-lite", resolve_sources=False)
+
+    def gone(**kw):
+        raise _gemini_error(404, "This model models/gemini-2.5-flash-lite is no longer available to new "
+                                 "users. Please update your code. We recommend you to use another API.")
+    engine._client = NS(models=NS(generate_content=gone))
+    with pytest.raises(EngineUnavailable, match="can't use gemini-2.5-flash-lite with this key: This model"):
+        engine.ask(Question("q", "Which tool?"))
+
+
+def test_a_gemini_project_without_credits_stops_with_the_reason():
+    pytest.importorskip("google.genai")
+    from answershare.engines.base import EngineUnavailable
+    engine = gemini.GeminiEngine(resolve_sources=False)
+
+    def unpaid(**kw):
+        raise _gemini_error(402, "Your prepayment credits are depleted.")
+    engine._client = NS(models=NS(generate_content=unpaid))
+    with pytest.raises(EngineUnavailable, match="refused the call for payment"):
+        engine.ask(Question("q", "Which tool?"))
+
+
+def test_a_quota_refusal_that_outlasts_the_retries_stops_the_engine(monkeypatch):
+    pytest.importorskip("google.genai")
+    from answershare.engines.base import EngineUnavailable
+    slept = []
+    monkeypatch.setattr(gemini.time, "sleep", slept.append)
+    engine = gemini.GeminiEngine(resolve_sources=False)
+
+    def busy(**kw):
+        raise _gemini_error(429, "You exceeded your current quota, please check your plan and billing "
+                                 "details. For more information on this error, see the docs.")
+    engine._client = NS(models=NS(generate_content=busy))
+    with pytest.raises(EngineUnavailable, match=r"still refused for quota after \d tries \(You exceeded"):
+        engine.ask(Question("q", "Which tool?"))
+    assert slept and all(x > 0 for x in slept)
