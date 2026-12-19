@@ -12,9 +12,10 @@
   --you-wash: rgba(37, 125, 224, 0.10);
   --you-mark: rgba(37, 125, 224, 0.16);
   --third: #f47230;        /* categorical slot 2: third-party sources */
-  --rival: #b4b4b4;        /* de-emphasis gray for rivals */
+  --rival: #8c8c8c;        /* de-emphasis gray for rivals, 3:1 or better on the surface */
+  --dot: #858585;          /* outline of an empty try dot */
   --rival-mark: rgba(25, 25, 25, 0.07);
-  --good: #0aac23;
+  --good: #0a7f1c;         /* behind a white glyph: 4.5:1 or better */
   --good-text: #006c10;
   --warning: #fbb315;
   --critical: #dc3c3d;
@@ -35,7 +36,8 @@
     --you-wash: rgba(51, 140, 237, 0.14);
     --you-mark: rgba(51, 140, 237, 0.24);
     --third: #e76624;
-    --rival: #5e5e5e;
+    --rival: #787878;
+    --dot: #808080;
     --rival-mark: rgba(255, 255, 255, 0.09);
     --good-text: #53c556;
   }
@@ -53,7 +55,8 @@
   --you-wash: rgba(51, 140, 237, 0.14);
   --you-mark: rgba(51, 140, 237, 0.24);
   --third: #e76624;
-  --rival: #5e5e5e;
+  --rival: #787878;
+  --dot: #808080;
   --rival-mark: rgba(255, 255, 255, 0.09);
   --good-text: #53c556;
 }
@@ -70,6 +73,10 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 a { color: inherit; text-underline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--you); outline-offset: 2px; }
+.qtable tr.q-row:focus-visible { outline-offset: -2px; }
+#answers-title { width: fit-content; }
+#answers-title:focus-visible { border-radius: 4px; outline-offset: 4px; }
 button, select { font: inherit; color: inherit; }
 
 .wrap { max-width: 1180px; margin: 0 auto; padding: 0 24px; }
@@ -125,9 +132,9 @@ h1 { margin: 0; font-size: 30px; line-height: 1.2; letter-spacing: -0.02em; font
 .hero-note { margin: 6px 0 0; font-size: 14px; color: var(--ink-2); }
 .verdict {
   display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600;
-  padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border); margin-top: 12px;
+  padding: 3px 10px; border-radius: 14px; border: 1px solid var(--border); margin-top: 12px; line-height: 1.4;
 }
-.verdict .ico { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; font-size: 11px; color: #fff; }
+.verdict .ico { flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; font-size: 11px; color: #fff; }
 .verdict.good .ico { background: var(--good); }
 .verdict.warn .ico { background: var(--warning); color: #0b0b0b; }
 .verdict.neutral .ico { background: var(--axis); color: var(--ink); }
@@ -160,7 +167,9 @@ h1 { margin: 0; font-size: 30px; line-height: 1.2; letter-spacing: -0.02em; font
 .end-label.muted { fill: var(--ink-2); font-weight: 500; }
 .chart:focus-visible { outline: 2px solid var(--you); outline-offset: 4px; border-radius: 6px; }
 .bar-hit:focus-visible { outline: none; }
-.bar-hit:focus-visible + .bar-focus, .bar-row:hover .bar-focus { opacity: 1; }
+.bar-focus { fill: none; stroke: var(--axis); stroke-width: 1; opacity: 0; pointer-events: none; }
+.bar-row:hover .bar-focus { opacity: 1; }
+.bar-hit:focus-visible + .bar-focus { opacity: 1; stroke: var(--you); stroke-width: 2; }
 
 .small-multiples { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
 .small-multiples h3 { margin: 0 0 6px; font-size: 13.5px; font-weight: 600; }
@@ -198,7 +207,7 @@ table.data tr:last-child td { border-bottom: 0; }
 .qtable .q-text { max-width: 520px; }
 .chip { display: inline-block; font-size: 11.5px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--border); color: var(--ink-2); margin-left: 6px; white-space: nowrap; }
 .dots { display: inline-flex; gap: 4px; vertical-align: middle; margin-right: 8px; }
-.dot { width: 10px; height: 10px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--axis); }
+.dot { width: 10px; height: 10px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--dot); }
 .dot.on { background: var(--you); box-shadow: none; }
 .frac { font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .rivals-cell { font-size: 13px; color: var(--ink-2); }
@@ -228,6 +237,8 @@ table.data tr:last-child td { border-bottom: 0; }
 .fp .fp-value { font-size: 24px; font-weight: 650; letter-spacing: -0.02em; }
 .fp .fp-delta { font-size: 13px; color: var(--ink-2); }
 .fp .fp-verdict { font-size: 13px; margin-top: 10px; }
+.fp .fp-error-title { font-size: 16px; font-weight: 650; margin: 4px 0 2px; }
+.fp .fp-error-text { overflow-wrap: anywhere; }
 
 .memo h1, .memo h2 { font-size: 15px; margin: 18px 0 6px; }
 .memo h1 { display: none; }

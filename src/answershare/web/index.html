@@ -100,7 +100,7 @@
     <section class="card" id="answers-card">
       <div class="card-head">
         <div>
-          <h2>Read the answers</h2>
+          <h2 id="answers-title" tabindex="-1">Read the answers</h2>
           <p class="sub">Your brand is highlighted in blue, rivals in gray. Sources outlined in blue are your own site.</p>
         </div>
       </div>
@@ -137,6 +137,7 @@
 
   <footer class="wrap">
     <p>Each question is asked several times per engine, because AI answers change from one try to the next. A brand is only counted on questions that don't already name it. "Named" means the answer's text names the brand; "cited" means the engine listed the brand's site as a source. Ranges are 95%: the wider of a Wilson interval and a bootstrap over questions.</p>
+    <p id="real-note">A change is called real when its 95% range leaves out zero and it also passes a Benjamini-Hochberg check, which counts every comparison made.</p>
     <p id="generated"></p>
   </footer>
 

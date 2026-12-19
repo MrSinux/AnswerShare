@@ -254,7 +254,7 @@
       const hitRect = s("rect", { x: 0, y: cy - rowH / 2, width: W, height: rowH, fill: "transparent", class: "bar-hit",
         tabindex: 0, "aria-label": `${r.name}: ${pct(r.rate)} named, range ${pct(r.lo)} to ${pct(r.hi)}` });
       const focusRing = s("rect", { x: 0, y: cy - rowH / 2 + 2, width: W, height: rowH - 4, rx: 6,
-        class: "bar-focus", style: "fill:none;stroke:var(--axis);stroke-width:1;opacity:0" });
+        class: "bar-focus" });
       const show = () => tip.show(r.name, [
         { color, value: `${pct(r.rate)} ${margin(r)}`, label: "named" },
         { color: "var(--ink-2)", value: `${r.k} of ${r.n}`, label: "answers" },
@@ -291,12 +291,14 @@
   }
 
   // ---------- sections ----------
+  // Same pick as the memo's bottom line: a real change against ~4 weeks back, else a real
+  // change against the last run, else the ~4-week comparison (or the last run's) as it stands.
   function changeFor(e, metric = "mention") {
-    const base = D.changes_baseline && D.changes_baseline[e] && D.changes_baseline[e][BRAND];
-    if (base && base[metric]) return { c: base[metric], run: runById[D.baseline_run] };
-    const prev = D.changes && D.changes[e] && D.changes[e][BRAND];
-    if (prev && prev[metric]) return { c: prev[metric], run: runById[D.previous_run] };
-    return null;
+    const found = [[D.changes_baseline, D.baseline_run], [D.changes, D.previous_run]].map(([table, id]) => {
+      const c = table && table[e] && table[e][BRAND] && table[e][BRAND][metric];
+      return c && runById[id] ? { c, run: runById[id] } : null;
+    }).filter(Boolean);
+    return found.find((x) => x.c.real) || found[0] || null;
   }
 
   function renderIntro() {
@@ -304,10 +306,16 @@
     $("project-name").textContent = P.name;
     $("project-desc").textContent = P.description || "";
     $("run-line").textContent = latest
-      ? `Latest run ${fmtDate(latest.date)} · ${D.runs.length} ${D.runs.length === 1 ? "run" : "runs"} · ${latest.answers} answers · ${P.samples} tries per question`
+      ? `Latest run ${fmtDate(latest.date)} · ${D.runs.length} ${D.runs.length === 1 ? "run" : "runs"} · ${latest.answers} answers · ${latest.samples ?? P.samples} tries per question`
       : "No runs yet";
     $("demo-banner").hidden = !D.demo;
     $("generated").textContent = `Built ${D.generated_at.slice(0, 10)} by AnswerShare.`;
+    const cmp = D.comparisons;
+    if (cmp && $("real-note")) {
+      $("real-note").textContent = "A change is called real when its 95% range leaves out zero and it also passes a "
+        + `Benjamini-Hochberg check. The brand's headline comparisons (all engines together) are checked as one group of ${cmp.headline}, `
+        + `and the breakdowns (each engine, each rival) as another group of ${cmp.breakdowns}.`;
+    }
     const seg = $("engine-filter");
     seg.textContent = "";
     for (const e of ["all", ...D.engines]) {
@@ -333,11 +341,13 @@
       const { c, run } = ch;
       let cls = "neutral";
       let icon = "=";
-      let text = `No change beyond the noise since ${fmtDate(run.date)}`;
+      let text = `Named: no change beyond the noise since ${fmtDate(run.date)}`;
       if (c.real) {
         cls = c.diff > 0 ? "good" : "warn";
         icon = c.diff > 0 ? "↑" : "!";
-        text = `${c.diff > 0 ? "Up" : "Down"} ${points(c.diff).replace(/^[+−]/, "")} points since ${fmtDate(run.date)} (${pct(c.before)} then). Bigger than the noise.`;
+        text = `Named: ${c.diff > 0 ? "up" : "down"} ${points(c.diff).replace(/^[+−]/, "")} points since ${fmtDate(run.date)} (${pct(c.before)} then). A real change.`;
+      } else if (c.clear_of_zero) {
+        text = `Named: ${points(c.diff)} points since ${fmtDate(run.date)}, not beyond the noise once all comparisons are counted`;
       }
       v.append(el("span", { class: `verdict ${cls}` }, el("span", { class: "ico", "aria-hidden": "true", text: icon }), text));
     }
@@ -351,7 +361,7 @@
       const gap = Math.round((rm.mention.rate - m.mention.rate) * 100);
       bl.append(el("p", { class: "bottom-line" },
         el("strong", { text: name }),
-        ` is named in ${pct(rm.mention.rate)} (${margin(rm.mention)}) of the same answers, `,
+        ` is named in ${pct(rm.mention.rate)} (${margin(rm.mention)}) of answers to questions that don't name it, `,
         gap > 0 ? `${gap} points ahead of ${BRAND}.` : gap < 0 ? `${-gap} points behind ${BRAND}.` : `level with ${BRAND}.`));
     }
     const action = firstAction();
@@ -391,7 +401,7 @@
       if (t.delta) {
         const { c, run } = t.delta;
         tile.append(el("div", { class: `k-delta${c.real && c.diff > 0 ? " up" : ""}`,
-          text: `${points(c.diff)} pts since ${fmtDate(run.date)}${c.real ? "" : ", within the noise"}` }));
+          text: `${points(c.diff)} pts since ${fmtDate(run.date)}${c.real ? ", a real change" : ", not called real"}` }));
       } else if (t.note) {
         tile.append(el("div", { class: "k-delta", text: t.note }));
       } else {
@@ -572,6 +582,7 @@
     state.tries = {};
     renderAnswers();
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    $("answers-title").focus({ preventScroll: true });
     $("answers-card").scrollIntoView({ behavior: still ? "auto" : "smooth", block: "start" });
   }
 
@@ -627,10 +638,16 @@
       if (!list.length) continue;
       const pick = state.tries[e] || 1;
       const a = list.find((x) => x.sample === pick) || list[0];
-      const tries = el("span", { class: "tries", role: "group", "aria-label": `${engineName(e)} tries` });
+      const tries = el("span", { class: "tries", role: "group", "data-engine": e, "aria-label": `${engineName(e)} tries` });
       for (const x of list) {
         tries.append(el("button", { type: "button", "aria-pressed": String(x.sample === a.sample), text: `Try ${x.sample}`,
-          onclick: () => { state.tries[e] = x.sample; renderAnswers(); } }));
+          onclick: () => {
+            state.tries[e] = x.sample;
+            renderAnswers();
+            const group = [...grid.querySelectorAll(".tries")].find((g) => g.dataset.engine === e);
+            const pressed = group && group.querySelector('button[aria-pressed="true"]');
+            if (pressed) pressed.focus({ preventScroll: true });
+          } }));
       }
       const hit = a.hits[BRAND];
       const head = el("div", { class: "answer-head" },
@@ -659,16 +676,29 @@
     if (state.tables.firstparty) {
       target.style.display = "block";
       target.append(dataTable(["Metric", "Latest", "Before", "Change", "Data through", "Verdict"],
-        checks.map((c) => [c.name, fmtNum(c.last), fmtNum(c.previous), c.change === null ? "n/a" : `${Math.round(c.change * 100)}%`,
-          c.through || "n/a", c.verdict])));
+        checks.map((c) => (c.code === "error"
+          ? [c.name, "n/a", "n/a", "n/a", "n/a", `Couldn't read the file: ${c.error || "unknown error"}`]
+          : [c.name, fmtNum(c.last), fmtNum(c.previous),
+            c.change === null || c.change === undefined ? "n/a" : `${Math.round(c.change * 100)}%`,
+            c.through || "n/a", c.verdict]))));
       return;
     }
     target.style.display = "";
     for (const c of checks) {
+      if (c.code === "error") {
+        target.append(el("div", { class: "fp" },
+          el("div", { class: "fp-name", text: c.name }),
+          el("div", { class: "fp-error-title", text: "Couldn't read this file" }),
+          el("div", { class: "fp-delta fp-error-text", text: c.error || "Unknown error" }),
+          el("div", { class: "fp-verdict" },
+            el("span", { class: "verdict warn", style: "margin-top:0" },
+              el("span", { class: "ico", "aria-hidden": "true", text: "!" }), "Left out of the check"))));
+        continue;
+      }
       const card = el("div", { class: "fp" },
         el("div", { class: "fp-name", text: c.name }),
         el("div", { class: "fp-value", text: fmtNum(c.last) }),
-        el("div", { class: "fp-delta", text: `${c.window}${c.change === null ? "" : `, ${c.change > 0 ? "+" : ""}${Math.round(c.change * 100)}% on ${c.versus}`}` }));
+        el("div", { class: "fp-delta", text: `${c.window}${c.change === null || c.change === undefined ? "" : `, ${c.change > 0 ? "+" : ""}${Math.round(c.change * 100)}% on ${c.versus}`}` }));
       if (c.points && c.points.length > 1) card.append(sparkline(c.points.map((p) => p[1]), 240, 40));
       const cls = c.code === "agree" ? "good" : c.code === "differ" ? "warn" : "neutral";
       const icon = c.code === "agree" ? "✓" : c.code === "differ" ? "!" : "–";
