@@ -173,12 +173,15 @@ def cmd_site(args) -> int:
 
 
 def cmd_demo(args) -> int:
-    from .demo import build_demo
+    from .demo import NotADemoFolder, build_demo
     from .site import build_site
 
     folder = Path(args.folder)
     print(f"Building the synthetic demo in {folder}")
-    project = build_demo(folder)
+    try:
+        project = build_demo(folder)
+    except NotADemoFolder as e:
+        return _usage_error(str(e))
     with Store(project.db_path) as store:
         memo = build_memo(build_report(project, store, include_answers=False))
     (folder / "memo.md").write_text(memo, encoding="utf-8", newline="\n")
@@ -234,6 +237,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--site", help="also build the dashboard into this folder")
     p.set_defaults(func=cmd_demo)
 
+    # Names and paths can hold any character; don't crash when output goes to a file or pipe.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     args = parser.parse_args(argv)
     try:
         return args.func(args)

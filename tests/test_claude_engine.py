@@ -97,3 +97,29 @@ def test_stops_on_paid_overage(fake_run):
     e.ask(Question("q", "x"))
     with pytest.raises(EngineUnavailable):
         e.ask(Question("q", "x"))
+
+
+def fake_status(monkeypatch, stdout):
+    def run(cmd, **kwargs):
+        assert cmd[1:] == ["auth", "status", "--json"]
+        assert "ANTHROPIC_API_KEY" not in kwargs["env"]
+        return subprocess.CompletedProcess(cmd, 0, stdout=stdout, stderr="")
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "placeholder-not-a-key")
+
+
+def test_check_refuses_a_sign_in_that_bills_per_call_before_any_question(monkeypatch):
+    fake_status(monkeypatch, '{"loggedIn": true, "authMethod": "apiKey", "apiProvider": "firstParty"}')
+    with pytest.raises(EngineUnavailable, match="billed per call"):
+        engine().check()
+
+
+def test_check_passes_on_a_plan_sign_in(monkeypatch):
+    fake_status(monkeypatch, 'Warning: renew soon\n{"loggedIn": true, "authMethod": "claude.ai", '
+                             '"apiProvider": "firstParty", "subscriptionType": "pro"}')
+    assert "signed in to a pro plan" in engine().check()
+
+
+def test_check_falls_back_when_claude_code_cannot_report(monkeypatch):
+    fake_status(monkeypatch, "error: unknown command 'auth'")
+    assert "first answer is checked instead" in engine().check()

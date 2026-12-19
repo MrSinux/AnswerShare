@@ -15,8 +15,9 @@ from __future__ import annotations
 
 import csv
 import glob
+import math
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from .config import FirstPartySeries, Project
@@ -59,12 +60,35 @@ class SeriesResult:
         }
 
 
-def _parse_date(s: str) -> date | None:
-    s = (s or "").strip()[:10]
+# Date layouts seen in analytics exports, tried in this order. Day-first comes before
+# month-first, so a file whose dates read both ways (every day 12 or less) is read day-first.
+DATE_FORMATS = ("%Y-%m-%d", "%Y%m%d", "%Y/%m/%d", "%d/%m/%Y", "%m/%d/%Y", "%d-%m-%Y",
+                "%d %b %Y", "%b %d, %Y", "%d %B %Y", "%B %d, %Y")
+
+
+def _date_text(s: str) -> str:
+    s = (s or "").strip()
+    return s[:10] if len(s) > 10 and s[4:5] == "-" else s  # drop a time after an ISO date
+
+
+def _parse_date(s: str, fmt: str = "%Y-%m-%d") -> date | None:
     try:
-        return date.fromisoformat(s)
+        return datetime.strptime(_date_text(s), fmt).date()
     except ValueError:
         return None
+
+
+def _date_format(values: list[str]) -> tuple[str | None, list[str]]:
+    """The layout that reads every date in the file, or the best one and the dates it can't read."""
+    values = [v for v in values if v.strip()]
+    best, best_bad = None, values
+    for fmt in DATE_FORMATS:
+        bad = [v for v in values if _parse_date(v, fmt) is None]
+        if len(bad) < len(best_bad):
+            best, best_bad = fmt, bad
+        if not bad:
+            break
+    return best, best_bad
 
 
 def _parse_number(s: str) -> float | None:
@@ -72,9 +96,22 @@ def _parse_number(s: str) -> float | None:
     if not s:
         return None
     try:
-        return float(s)
+        v = float(s)
     except ValueError:
         return None
+    return v if math.isfinite(v) else None
+
+
+def _read_text(path: str) -> str:
+    """Exports come as UTF-8 (with or without a BOM), UTF-16 from some spreadsheet tools, or the
+    Windows code page."""
+    raw = Path(path).read_bytes()
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return raw.decode("utf-16")
+    try:
+        return raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return raw.decode("cp1252", errors="replace")
 
 
 def newest_match(pattern: str, root: Path) -> str | None:
@@ -91,20 +128,30 @@ def load_series(spec: FirstPartySeries, root: Path) -> SeriesResult:
         empty.error = f"no file matches {spec.file}"
         return empty
     rows: dict[date, float] = {}
-    with open(path, encoding="utf-8-sig", newline="") as fh:
-        reader = csv.DictReader(fh)
-        missing = {spec.date_column, spec.value_column} - set(reader.fieldnames or [])
-        if missing:
-            empty.error = f"{Path(path).name} has no column {', '.join(sorted(missing))}"
-            return empty
-        for row in reader:
-            if any(row.get(k, "").strip() != v for k, v in spec.where):
-                continue
-            d = _parse_date(row.get(spec.date_column, ""))
-            v = _parse_number(row.get(spec.value_column, ""))
-            if d is None or v is None:
-                continue
-            rows[d] = rows.get(d, 0.0) + v if spec.kind == "daily" else v
+    try:
+        text = _read_text(path)
+    except OSError as e:
+        empty.error = f"couldn't open {Path(path).name}: {e.strerror or e}"
+        return empty
+    # Some exports (GA4) start with comment lines; skip them and blank lines.
+    lines = [ln for ln in text.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+    reader = csv.DictReader(lines)
+    missing = {spec.date_column, spec.value_column} - set(reader.fieldnames or [])
+    if missing:
+        empty.error = f"{Path(path).name} has no column {', '.join(sorted(missing))}"
+        return empty
+    kept = [r for r in reader if all((r.get(k) or "").strip() == v for k, v in spec.where)]
+    fmt, unreadable = _date_format([r.get(spec.date_column) or "" for r in kept])
+    if unreadable:
+        empty.error = (f"{len(unreadable)} of {len(kept)} dates in {Path(path).name} aren't in one "
+                       f"layout AnswerShare can read (for example \"{unreadable[0]}\")")
+        return empty
+    for row in kept:
+        d = _parse_date(row.get(spec.date_column) or "", fmt) if fmt else None
+        v = _parse_number(row.get(spec.value_column) or "")
+        if d is None or v is None:
+            continue
+        rows[d] = rows.get(d, 0.0) + v if spec.kind == "daily" else v
     if not rows:
         empty.error = "no usable rows"
         return empty

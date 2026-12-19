@@ -24,7 +24,10 @@ def make_engine(name: str, options: dict | None = None) -> Engine:
             f"unknown setting {', '.join(unknown)} under [engines.{name}]. "
             f"Allowed: {', '.join(allowed)}"
         )
-    return cls(**options)
+    try:
+        return cls(**options)
+    except (TypeError, ValueError) as e:
+        raise EngineUnavailable(f"bad setting under [engines.{name}]: {e}") from None
 
 
 __all__ = ["Engine", "EngineError", "EngineUnavailable", "LIVE_ENGINES", "make_engine"]

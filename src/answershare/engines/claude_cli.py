@@ -6,7 +6,7 @@ Three guards keep it that way:
 * the API key variables are removed from the child process, and a run stops if Claude
   Code still reports signing in with an API key;
 * a run stops if your plan reports it is drawing on paid extra usage;
-* a run stops once your plan's usage window passes `max_plan_utilization` (default 80%).
+* a run stops once your plan's usage window reaches `max_plan_utilization` (default 80%).
 
 Each question runs in an empty temporary folder with --safe-mode, no MCP servers and only
 the WebSearch tool, so none of your own files, notes or settings can reach the answer.
@@ -159,6 +159,10 @@ class ClaudeCodeEngine:
         self.min_interval_s = float(min_interval_s)
         self.timeout_s = float(timeout_s)
         self.max_plan_utilization = float(max_plan_utilization)
+        if not 0 < self.max_plan_utilization <= 1:
+            raise ValueError("max_plan_utilization is a share between 0 and 1, for example 0.8 for 80%")
+        if self.min_interval_s < 0 or self.timeout_s <= 0:
+            raise ValueError("min_interval_s can't be negative and timeout_s must be above 0")
         self.binary = binary
         self._stop_reason: str | None = None
 
@@ -171,7 +175,42 @@ class ClaudeCodeEngine:
         return path
 
     def check(self) -> str:
-        return f"Claude Code headless ({self.model}) at {self._bin()}, on your plan (no call made)"
+        """Before any question: is Claude Code signed in to a Claude plan, not something that
+        bills per call? Uses `claude auth status`, which makes no model call."""
+        binary = self._bin()
+        status = self._auth_status(binary)
+        if status is None:
+            return (f"Claude Code headless ({self.model}) at {binary}. This version can't report its "
+                    "sign-in, so the first answer is checked instead (no call made)")
+        if not status.get("loggedIn"):
+            raise EngineUnavailable("Claude Code isn't signed in. Run: claude auth login")
+        method, provider = status.get("authMethod"), status.get("apiProvider") or "firstParty"
+        if method != "claude.ai" or provider != "firstParty":
+            raise EngineUnavailable(
+                f"Claude Code is signed in with {method} ({provider}), which is billed per call. "
+                "Sign in with your Claude plan instead: claude auth login"
+            )
+        plan = status.get("subscriptionType") or "Claude"
+        return f"Claude Code headless ({self.model}) at {binary}, signed in to a {plan} plan (no call made)"
+
+    def _auth_status(self, binary: str) -> dict | None:
+        try:
+            proc = subprocess.run(
+                [binary, "auth", "status", "--json"], capture_output=True, text=True,
+                encoding="utf-8", errors="replace", env=self._env(), timeout=30,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        out = proc.stdout or ""
+        try:
+            data = json.loads(out[out.find("{"):]) if "{" in out else None
+        except json.JSONDecodeError:
+            return None
+        return data if isinstance(data, dict) and "loggedIn" in data else None
+
+    @staticmethod
+    def _env() -> dict:
+        return {k: v for k, v in os.environ.items() if k not in _KEY_VARS}
 
     def command(self) -> list[str]:
         return [
@@ -193,7 +232,7 @@ class ClaudeCodeEngine:
     def ask(self, question: Question) -> Reply:
         if self._stop_reason:
             raise EngineUnavailable(self._stop_reason)
-        env = {k: v for k, v in os.environ.items() if k not in _KEY_VARS}
+        env = self._env()
         with tempfile.TemporaryDirectory(prefix="answershare-") as empty:
             try:
                 proc = subprocess.run(

@@ -9,11 +9,11 @@ data_dir = "answershare-data"   # where answers are stored; keep it out of git
 [brand]
 name = "My Brand"
 aliases = ["MyBrand"]           # other spellings that count as naming you
-domains = ["mybrand.com"]       # your sites; subdomains count too
+domains = ["mybrand.example"]   # your sites; subdomains count too
 
 [[rivals]]
 name = "Rival One"
-domains = ["rivalone.com"]
+domains = ["rivalone.example"]
 
 [run]
 engines = ["gemini", "claude"]  # gemini: free AI Studio key; claude: Claude Code on your plan

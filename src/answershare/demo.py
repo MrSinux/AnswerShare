@@ -224,14 +224,27 @@ def _write_firstparty(folder: Path, seed: int = 2026) -> None:
             w.writerow([rd.isoformat(), round(9 + 11 * lift + rng.gauss(0, 1.5))])
 
 
+class NotADemoFolder(Exception):
+    """The demo was pointed at a folder that holds something else."""
+
+
 def build_demo(folder: Path, log=print) -> Project:
     """Create (or recreate) the demo project's data from scratch."""
     folder = Path(folder)
-    folder.mkdir(parents=True, exist_ok=True)
     project_file = folder / "project.toml"
+    template = resources.files("answershare").joinpath("templates/demo_project.toml").read_text(
+        encoding="utf-8")
+    # The demo deletes and rewrites its data, so it only works in its own folder.
+    if project_file.exists():
+        if project_file.read_text(encoding="utf-8") != template:
+            raise NotADemoFolder(f"{folder} holds a project that isn't the demo, so nothing was "
+                                 "changed. Give the demo an empty or new folder.")
+    elif folder.exists() and any(folder.iterdir()):
+        raise NotADemoFolder(f"{folder} isn't empty, so nothing was changed. "
+                             "Give the demo an empty or new folder.")
+    folder.mkdir(parents=True, exist_ok=True)
     if not project_file.exists():
-        template = resources.files("answershare").joinpath("templates/demo_project.toml")
-        project_file.write_text(template.read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
+        project_file.write_text(template, encoding="utf-8", newline="\n")
     _write_firstparty(folder / "firstparty")
     project = load_project(project_file)
     if project.data_dir.exists():

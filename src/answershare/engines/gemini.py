@@ -73,7 +73,7 @@ class GeminiEngine:
                 from google.genai import types
             except ImportError:
                 raise EngineUnavailable(
-                    "the Gemini SDK isn't installed. Install with: pip install 'answershare[gemini]'"
+                    "the Gemini SDK isn't installed. Install it with: uv sync --extra gemini"
                 ) from None
             self._client = genai.Client(
                 api_key=key, http_options=types.HttpOptions(timeout=180_000)

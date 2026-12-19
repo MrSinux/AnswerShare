@@ -23,10 +23,10 @@ def test_daily_series_sums_28_day_windows(tmp_path):
 
 def test_snapshot_series_and_filter(tmp_path):
     (tmp_path / "h.csv").write_text(
-        "Run date,Domain,Sessions\n2026-01-01,a.com,5\n2026-01-01,b.com,9\n2026-01-08,a.com,8\n",
+        "Run date,Domain,Sessions\n2026-01-01,a.example,5\n2026-01-01,b.example,9\n2026-01-08,a.example,8\n",
         encoding="utf-8")
     spec = FirstPartySeries("GA4", "h.csv", "Run date", "Sessions", kind="snapshot",
-                            where=(("Domain", "a.com"),))
+                            where=(("Domain", "a.example"),))
     s = load_series(spec, tmp_path)
     assert (s.last, s.previous) == (8, 5)  # under four weeks of history: the export before
 
