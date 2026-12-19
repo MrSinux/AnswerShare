@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/hero-dark.png">
-    <img src="docs/hero.png" width="100%" alt="AnswerShare: is AI naming you, or your rivals? Next to the headline, the demo dashboard shows that 48% (plus or minus 15 points) of AI answers name Ledgerline, up 18 points and bigger than the noise, and a Claude answer that names Ledgerline and cites its site, with three dots for three tries.">
+    <img src="docs/hero.png" width="100%" alt="AnswerShare: is AI naming you, or your rivals? Next to the headline, the demo dashboard shows that 48% (plus or minus 15 points) of AI answers name Ledgerline, 18 points more than on 16 November but not beyond the noise, while the share of answers citing its site rose 23 points, a real change. In front, Claude's second try at 'How can I automate monthly payroll for my small business?', which names Ledgerline and cites its site, with three dots for three tries.">
   </picture>
 </p>
 
@@ -9,14 +9,14 @@
   <a href="https://github.com/MrSinux/AnswerShare/actions/workflows/ci.yml"><img src="https://github.com/MrSinux/AnswerShare/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/python-3.11%2B-blue" alt="Python 3.11 or newer">
-  <img src="https://img.shields.io/badge/cost%20to%20run-%240-brightgreen" alt="Cost to run: $0">
+  <img src="https://img.shields.io/badge/extra%20cost%20to%20run-%240-brightgreen" alt="Extra cost to run: $0">
 </p>
 
 <p align="center"><a href="https://mrsinux.github.io/AnswerShare/"><b>Open the live demo</b></a> · fictional brands, simulated answers, no sign-up</p>
 
 **AnswerShare** tracks how often AI answer engines name your brand and cite your site when people ask the questions your customers ask.\
 It asks every question **three times per engine**, because AI answers change from one try to the next, and puts a **95% range** on every number, so a real change can be told apart from noise.\
-It probes **Gemini** (with Google Search, on a free key) and **Claude** (with web search, through Claude Code on your own plan), so it costs **$0** to run.\
+It probes **Gemini** (with Google Search, on a free key) and **Claude** (with web search, through Claude Code on your own plan), so it costs **$0** beyond a Claude plan you already have (Gemini alone needs nothing).\
 It checks itself against what your site already records: **Bing Copilot citations**, **Search Console AI impressions** and **GA4 visits from AI assistants**.\
 Each run ends in a one-page dashboard and a **"what to do Monday" memo**. Both are built by fixed rules, not by AI, so every sentence traces back to a count.
 
@@ -45,7 +45,7 @@ Rank trackers can't see that. AnswerShare measures **share of answers**: of the 
 2. **Ask each engine three times.** `answershare run` sends every question to Gemini as it is, and to Claude with a short neutral instruction in place of Claude Code's coding prompt, each time in a fresh session with no history. The tries go round the whole question list, rather than asking one question three times in a row.
 3. **Keep every answer.** The full text, the sources each engine listed, the searches it ran, the model and the time go into a local SQLite file. Nothing is scored yet.
 4. **Count by fixed rules.** Is the brand named in the answer (whole word, any alias)? Is one of its domains among the sources? Is it the first tracked brand named? A brand's rates only use questions that don't already name it, so "Is Ledgerline any good?" can't pad Ledgerline's score.
-5. **Separate signal from noise.** Each rate gets a 95% range: the wider of a Wilson interval and a bootstrap over whole questions, because the three tries of one question tend to agree. The latest run is compared with the run before and with the run about four weeks earlier. A change is called real only when its own 95% range leaves out zero.
+5. **Separate signal from noise.** Each rate gets a 95% range: the wider of a Wilson interval and a bootstrap over whole questions, because the three tries of one question tend to agree. The latest run is compared with the run before and with the run about four weeks earlier. A change is called real only when its 95% range leaves out zero **and** it passes a Benjamini-Hochberg check. One report makes dozens of comparisons (every brand, measure and engine, against two earlier runs), and at 95% a few of them leave out zero by luck. Your brand's headline comparisons, all engines together, are checked as one small group; the breakdowns by engine and the rivals as another.
 6. **Check against your own data.** Bing, Search Console and GA4 exports are read (never written), and their four-week change is compared with the probes' four-week change: they agree, your data moved first, or they differ.
 7. **Read the results.** `answershare site` builds the dashboard and `answershare memo` writes the memo.
 
@@ -59,7 +59,7 @@ The full reasoning, including what each choice gives up, is in [DECISIONS.md](DE
 
 ## Run the demo
 
-The demo needs no keys and makes no calls. It simulates eight weekly runs for **Ledgerline**, a fictional payroll app, against four fictional rivals, with a change on 23 November that the numbers have to pick out from the noise. Every brand and site in it is invented, and every domain ends in `.example`.
+The demo needs no keys and makes no calls. It simulates eight weekly runs for **Ledgerline**, a fictional payroll app, against four fictional rivals, with a change on 23 November that raises both how often Ledgerline is named and how often its site is cited. With ten questions, only the jump in citations is big enough to be called real; the naming rate rises too, but not beyond the noise. That is the ranges doing their job. Every brand and site in it is invented, and every domain ends in `.example`.
 
 You need Python 3.11 or newer and [uv](https://docs.astral.sh/uv/).
 
@@ -104,11 +104,13 @@ Keep billing off on the key's Google Cloud project. With billing off, the free t
 
 **Models.** Both can be changed in the project file, under `[engines.gemini]` and `[engines.claude]`, for example when Google retires a model.
 
-**Claude Code.** AnswerShare uses `ANSWERSHARE_CLAUDE_BIN` if you set it, otherwise `claude` on your `PATH`, otherwise the newest copy inside the VS Code, VS Code Insiders or Cursor extension folders. Each question runs in a new empty folder with `--safe-mode`, no MCP servers, slash commands off and only the WebSearch tool, so nothing on your machine can shape the answer. Three guards stop the run rather than ever spend money:
+**Claude Code.** AnswerShare uses `ANSWERSHARE_CLAUDE_BIN` if you set it, otherwise `claude` on your `PATH`, otherwise the newest copy inside the VS Code, VS Code Insiders or Cursor extension folders. Each question runs in a new empty folder with `--safe-mode`, no MCP servers, slash commands off and only the WebSearch tool, so your CLAUDE.md, skills, plugins, hooks and MCP servers can't shape the answer (settings an organization's admin manages still apply). Three guards keep it on your plan:
 
-- API-key variables are removed from the child process, and the run stops if Claude Code still reports an API-key sign-in;
-- the run stops if your plan reports paid extra usage;
-- the run stops once plan usage passes 80% (`max_plan_utilization` in the project file).
+- before the first question, API-key variables are removed from the child process and `claude auth status` (which makes no model call) must show a sign-in to a Claude plan; an API-key, Bedrock, Vertex or Foundry sign-in stops the run before anything is asked;
+- the run stops if an answer reports paid extra usage on your plan;
+- the run stops once an answer reports plan usage at or above 80% (`max_plan_utilization` in the project file).
+
+The last two are read from the answers themselves, so the call that reports them has already been made; the run stops right after it.
 
 When an engine hits a limit, the run keeps what it has, stops that engine and tells you the `--resume` command to finish later.
 
@@ -138,7 +140,7 @@ text = "What is the best payroll software for a small business in Malaysia?"
 
 [[firstparty]]                   # optional: numbers your site already records
 name = "Bing Copilot citations"
-file = "exports/Bing AI Daily*.csv"  # a glob; the newest file wins
+file = "exports/Bing AI Daily*.csv"  # a glob; if several match, the last by name is used
 date_column = "Date"
 value_column = "Citations"
 kind = "daily"                   # or "snapshot" for exports of 28-day totals
@@ -159,12 +161,13 @@ kind = "daily"                   # or "snapshot" for exports of 28-day totals
 
 ### A memo, from the demo
 
-> **Bottom line:** AI answers name Ledgerline more often: 30% of answers on 2026-11-16, 48% now. That's bigger than the noise. PayNest is still named in 83% (±10).
+> **Bottom line:** AI answers name Ledgerline in 48% (±15) of answers, against 83% (±10) for PayNest, with no change beyond the noise. But they cite its site more often: 2% of answers on 2026-11-16, 25% now, which is bigger than the noise.
 >
 > **Do this Monday**
 > 1. **Get onto smeplaybook.example.** AI cited it in 27 answers that named a rival but not Ledgerline (for example "We run payroll in spreadsheets. What should we move to?"). Most-cited page: https://smeplaybook.example/guides/running-payroll
-> 2. **Make "Which payroll and HR app should a 20-person startup in Kuala Lumpur use?" a sure thing.** Gemini names Ledgerline in 2 of 3 tries. You're close; strengthen the page it should cite.
-> 3. **Claude read https://ledgerline.example/compare/paynest but didn't cite it** for "What is the best payroll software for a small business in Malaysia?" in 2 of 3 tries. Put the direct answer near the top of that page.
+> 2. **Get onto hrtechreview.example.** AI cited it in 26 answers that named a rival but not Ledgerline (for example "What is the cheapest payroll software that handles EPF, SOCSO and EIS automatically?"). Most-cited page: https://hrtechreview.example/best-payroll-software-malaysia
+> 3. **Make "Which payroll and HR app should a 20-person startup in Kuala Lumpur use?" a sure thing.** Gemini names Ledgerline in 2 of 3 tries. You're close; strengthen the page it should cite.
+> 4. **Claude read https://ledgerline.example/compare/paynest but didn't cite it** for "What is the best payroll software for a small business in Malaysia?" in 2 of 3 tries. Put the direct answer near the top of that page.
 
 Shortened; the full memo is in [`examples/demo/memo.md`](examples/demo/memo.md). The to-do list has up to six items, each drawn from one rule: sources cited in answers that named a rival but not you, questions where rivals are named and you never are, questions about you where your own site is never cited, questions you win only sometimes, and pages an engine read but didn't cite. If no tracked rival is named at all, the first two rules fall back to every answer that leaves you out.
 
@@ -176,8 +179,8 @@ Shortened; the full memo is in [`examples/demo/memo.md`](examples/demo/memo.md).
 | **Site cited** | Share of answers whose sources include one of the brand's domains or a subdomain. For Gemini, the sources are the pages in its search grounding; for Claude, the links in its final answer. |
 | **Named first** | Share of answers where the brand is the first tracked brand named. |
 | **Share of voice** | The brand's share of all tracked-brand mentions, on questions that name no tracked brand. |
-| **95% range** | The wider of a Wilson interval and a bootstrap that resamples whole questions. The bootstrap has a fixed seed, so the same answers always give the same range. |
-| **Real change** | The 95% range of the difference leaves out zero: the wider of Newcombe's interval and a paired bootstrap over the questions both runs asked. |
+| **95% range** | The wider of a Wilson interval and a bootstrap that resamples whole questions (used once there are five or more questions). The bootstrap has a fixed seed, so the same answers always give the same range. |
+| **Real change** | The 95% range of the difference leaves out zero (the wider of Newcombe's interval and a paired bootstrap over the questions both runs asked), and the change passes a Benjamini-Hochberg check at 5% within its group: your brand's headline comparisons, or all the breakdowns. |
 | **Near miss** | Claude read one of your pages while searching but didn't cite it. A hint about which page to fix. |
 
 Ten questions, three tries and two engines give ranges of roughly ±15 points. To narrow them, add questions; more tries of the same question help less, because they tend to agree.
@@ -204,11 +207,13 @@ src/answershare/
   engines/        gemini.py (google-genai), claude_cli.py (Claude Code headless), base.py
   runner.py       asks the questions: tries outside, questions inside, per-engine pacing, resume
   store.py        SQLite: runs and raw answers
+  models.py       the shared records: questions, brands, answers, sources
   detect.py       the counting rules: names, aliases, domains, overlaps
-  stats.py        Wilson, bootstraps, Newcombe, real-change test
+  stats.py        Wilson, bootstraps, Newcombe, Benjamini-Hochberg, real-change test
   report.py       scores on read, builds every number the dashboard and memo use
   memo.py         the Monday memo, by rules
-  firstparty.py   reads Bing, Search Console and GA4 exports (any CSV with a date and a number)
+  firstparty.py   reads Bing, Search Console and GA4 exports: any CSV with a date and a number
+                  (UTF-8 or UTF-16, comment lines skipped, ISO, day-first or month-first dates)
   credentials.py  the Gemini key from the environment or Windows Credential Manager
   site.py         writes the dashboard
   demo.py         the fictional demo: simulated engines run through the real pipeline
