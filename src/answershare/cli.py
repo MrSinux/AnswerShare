@@ -59,14 +59,46 @@ def cmd_check(args) -> int:
     return 1 if problems else 0
 
 
+def _usage_error(message: str) -> int:
+    print(message, file=sys.stderr)
+    return 2
+
+
 def cmd_run(args) -> int:
     project = _project(args)
-    names = tuple(args.engines.split(",")) if args.engines else project.engines
+    names = project.engines
+    if args.engines:
+        names = tuple(dict.fromkeys(n.strip() for n in args.engines.split(",") if n.strip()))
+    if args.samples is not None and args.samples < 1:
+        return _usage_error("--samples must be 1 or more.")
     samples = args.samples or project.samples
     questions = project.questions
     if args.questions:
-        wanted = args.questions.split(",")
-        questions = tuple(project.question(q) for q in wanted)
+        wanted = [q.strip() for q in args.questions.split(",") if q.strip()]
+        known = {q.id for q in project.questions}
+        unknown = [q for q in wanted if q not in known]
+        if unknown:
+            return _usage_error(f"Unknown question id: {', '.join(unknown)}. "
+                                f"The project file has: {', '.join(sorted(known))}")
+        questions = tuple(project.question(q) for q in dict.fromkeys(wanted))
+    if args.resume is not None:
+        # A resumed run keeps the engines and tries it started with, so it fills the same grid.
+        with Store(project.db_path) as store:
+            try:
+                original = store.run(args.resume)
+            except KeyError:
+                ids = [str(r.id) for r in store.runs()]
+                return _usage_error(f"There is no run {args.resume} to resume. "
+                                    f"Runs saved: {', '.join(ids) or 'none'}")
+        if args.samples and args.samples != original.samples:
+            return _usage_error(f"Run {args.resume} was started with {original.samples} tries per "
+                                "question; leave out --samples to resume it.")
+        extra = [n for n in names if n not in original.engines] if args.engines else []
+        if extra:
+            return _usage_error(f"Run {args.resume} didn't use {', '.join(extra)}; "
+                                f"it used {', '.join(original.engines)}.")
+        names = names if args.engines else original.engines
+        samples = original.samples
     calls = len(questions) * samples
     print(f"{project.name}: {plural(len(questions), 'question')} x {plural(samples, 'sample')}")
     engines, _ = _engines(project, names)

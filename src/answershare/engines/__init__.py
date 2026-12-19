@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import inspect
+
 from .base import Engine, EngineError, EngineUnavailable
 
 LIVE_ENGINES = ("gemini", "claude")
@@ -10,14 +12,19 @@ LIVE_ENGINES = ("gemini", "claude")
 def make_engine(name: str, options: dict | None = None) -> Engine:
     options = dict(options or {})
     if name == "gemini":
-        from .gemini import GeminiEngine
-
-        return GeminiEngine(**options)
-    if name == "claude":
-        from .claude_cli import ClaudeCodeEngine
-
-        return ClaudeCodeEngine(**options)
-    raise EngineUnavailable(f"unknown engine '{name}'. Available: {', '.join(LIVE_ENGINES)}")
+        from .gemini import GeminiEngine as cls
+    elif name == "claude":
+        from .claude_cli import ClaudeCodeEngine as cls
+    else:
+        raise EngineUnavailable(f"unknown engine '{name}'. Available: {', '.join(LIVE_ENGINES)}")
+    allowed = [p for p in inspect.signature(cls).parameters if p != "self"]
+    unknown = sorted(set(options) - set(allowed))
+    if unknown:
+        raise EngineUnavailable(
+            f"unknown setting {', '.join(unknown)} under [engines.{name}]. "
+            f"Allowed: {', '.join(allowed)}"
+        )
+    return cls(**options)
 
 
 __all__ = ["Engine", "EngineError", "EngineUnavailable", "LIVE_ENGINES", "make_engine"]
