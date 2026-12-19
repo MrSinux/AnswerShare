@@ -12,7 +12,7 @@ import time
 import urllib.error
 import urllib.request
 
-from ..credentials import gemini_key
+from ..credentials import gemini_key, missing_gemini_key_message
 from ..detect import host_of
 from ..models import Question, Reply, Source
 from .base import EngineError, EngineUnavailable
@@ -64,10 +64,7 @@ class GeminiEngine:
         if self._client is None:
             key = gemini_key()
             if not key:
-                raise EngineUnavailable(
-                    "no Gemini key found. Set GEMINI_API_KEY, or on Windows run "
-                    "'cmdkey /generic:AnswerShare/gemini /user:gemini /pass' and paste the key"
-                )
+                raise EngineUnavailable(missing_gemini_key_message())
             try:
                 from google import genai
                 from google.genai import types

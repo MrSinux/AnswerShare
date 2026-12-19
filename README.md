@@ -99,7 +99,7 @@ uv run answershare site              # the dashboard, in site-build/
 | **Gemini** | Google's `google-genai` SDK, model `gemini-2.5-flash`, with the Google Search tool turned on | A free API key from [Google AI Studio](https://aistudio.google.com/apikey) on a project with **billing turned off** | $0 on the free tier |
 | **Claude** | [Claude Code](https://code.claude.com/docs) in headless mode (`claude -p`), model `sonnet`, with only its web search tool | Claude Code signed in to your Claude plan | $0 extra; it counts against your plan's usage |
 
-**Gemini key.** Set `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) in your shell, or keep it in a `.env` file that you never commit and run with `uv run --env-file .env answershare ...`. On Windows you can store it in Credential Manager instead, so it is never in a file: `cmdkey /generic:AnswerShare/gemini /user:gemini /pass`.
+**Gemini key.** Set `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) in your shell, or keep it in a `.env` file that you never commit and run with `uv run --env-file .env answershare ...`. On Windows you can store it in Credential Manager instead, so it is never in a file: copy the key, then in PowerShell run `cmdkey /generic:AnswerShare/gemini /user:gemini "/pass:$(Get-Clipboard)"`. The key goes from the clipboard to the store without showing on screen or landing in your shell history.
 Keep billing off on the key's Google Cloud project. With billing off, the free tier answers "quota exhausted" when you run out; with billing on, the same calls are charged. AnswerShare can't see which one your project is set to.
 
 **Models.** Both can be changed in the project file, under `[engines.gemini]` and `[engines.claude]`, for example when Google retires a model.
