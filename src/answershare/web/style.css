@@ -254,3 +254,6 @@ footer p { margin: 4px 0; max-width: 90ch; }
 @media print {
   .filters, .table-toggle, .icon-btn { display: none; }
 }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}

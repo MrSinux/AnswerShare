@@ -571,7 +571,8 @@
     state.question = id;
     state.tries = {};
     renderAnswers();
-    $("answers-card").scrollIntoView({ behavior: "smooth", block: "start" });
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    $("answers-card").scrollIntoView({ behavior: still ? "auto" : "smooth", block: "start" });
   }
 
   function termRegex(term) {
