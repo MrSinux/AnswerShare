@@ -120,7 +120,7 @@ class GeminiEngine:
                         ) from None
                     if re.search(r"per ?day|PerDay|daily", msg, re.IGNORECASE):
                         raise EngineUnavailable(
-                            "Gemini's free daily quota is used up; try again tomorrow"
+                            "Gemini's daily quota is used up; finish tomorrow with --resume"
                         ) from None
                     if attempt < self.max_retries:
                         attempt += 1

@@ -414,7 +414,7 @@ def test_a_total_row_is_skipped_but_other_unreadable_dates_are_still_reported(tm
     assert "1 of 2 dates" in load_series(daily("odd.csv"), tmp_path).error
 
 
-def test_gemini_defaults_to_a_model_with_free_grounding_and_names_its_version(monkeypatch):
+def test_gemini_defaults_to_flash_lite_and_names_its_version(monkeypatch):
     assert gemini.DEFAULT_MODEL == "gemini-3.5-flash-lite"
     seen = {}
 
@@ -517,3 +517,18 @@ def test_a_quota_refusal_that_outlasts_the_retries_stops_the_engine(monkeypatch)
     with pytest.raises(EngineUnavailable, match=r"still refused for quota after \d tries \(You exceeded"):
         engine.ask(Question("q", "Which tool?"))
     assert slept and all(x > 0 for x in slept)
+
+
+def test_a_used_up_daily_gemini_quota_stops_at_once_and_points_to_resume(monkeypatch):
+    pytest.importorskip("google.genai")
+    from answershare.engines.base import EngineUnavailable
+    slept = []
+    monkeypatch.setattr(gemini.time, "sleep", slept.append)
+    engine = gemini.GeminiEngine(resolve_sources=False)
+
+    def spent(**kw):
+        raise _gemini_error(429, "Quota exceeded for metric: GenerateRequestsPerDayPerProjectPerModel.")
+    engine._client = NS(models=NS(generate_content=spent))
+    with pytest.raises(EngineUnavailable, match="daily quota is used up; finish tomorrow with --resume"):
+        engine.ask(Question("q", "Which tool?"))
+    assert slept == []
