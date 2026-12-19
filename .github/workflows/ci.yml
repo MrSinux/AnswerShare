@@ -24,16 +24,24 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2  # setup-uv has no moving major tag
         with:
           python-version: ${{ matrix.python }}
-      - name: Install
+      # The README's own commands, exactly as written.
+      - name: uv sync
+        run: uv sync
+      - name: uv run answershare demo --site site-build
+        run: uv run answershare demo --site site-build
+      - name: The committed demo example matches the fresh run
+        run: git diff --exit-code -- examples/demo
+      - name: uv run pytest
+        run: uv run pytest
+      # Then with the optional Gemini SDK installed.
+      - name: uv sync --extra gemini
         run: uv sync --extra gemini
+      - name: Test with the Gemini SDK
+        run: uv run pytest
       - name: Lint
         run: uv run ruff check src tests
-      - name: Test
-        run: uv run pytest
       - name: Check the dashboard script parses
         run: node --check src/answershare/web/app.js
-      - name: Build the synthetic demo end to end
-        run: uv run answershare demo demo-check --site demo-check/site
 
   secrets:
     name: Secret scan (gitleaks, full history)

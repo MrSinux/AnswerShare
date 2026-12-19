@@ -184,7 +184,7 @@ def cmd_demo(args) -> int:
     (folder / "memo.md").write_text(memo, encoding="utf-8", newline="\n")
     if args.site:
         build_site(project, Path(args.site), demo=True)
-        print(f"Dashboard written to {args.site}")
+        print(f"Dashboard written to {Path(args.site)}")
     print(f"Memo written to {folder / 'memo.md'}")
     return 0
 

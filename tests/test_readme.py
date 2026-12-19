@@ -31,9 +31,12 @@ def fresh(tmp_path_factory):
 def test_committed_example_matches_a_fresh_demo_run(fresh):
     folder, _, _, memo = fresh
     assert memo == (EXAMPLE / "memo.md").read_text(encoding="utf-8")
+    # Compared as text, so a Windows checkout with CRLF line endings compares equal too.
     for path in sorted((EXAMPLE / "firstparty").glob("*.csv")):
-        assert (folder / "firstparty" / path.name).read_bytes() == path.read_bytes(), path.name
-    assert (folder / "project.toml").read_bytes() == (EXAMPLE / "project.toml").read_bytes()
+        assert (folder / "firstparty" / path.name).read_text(encoding="utf-8") == path.read_text(
+            encoding="utf-8"), path.name
+    assert (folder / "project.toml").read_text(encoding="utf-8") == (EXAMPLE / "project.toml").read_text(
+        encoding="utf-8")
 
 
 def test_readme_memo_excerpt_is_word_for_word_from_the_demo_memo(fresh):

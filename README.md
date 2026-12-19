@@ -72,6 +72,12 @@ uv run answershare demo --site site-build
 
 Then open `site-build/index.html` in a browser. It works straight from disk; there is no server. The [live demo](https://mrsinux.github.io/AnswerShare/) is the same build, made from the code by a GitHub Actions workflow at each release. The demo's memo is written to [`examples/demo/memo.md`](examples/demo/memo.md).
 
+To run the tests, which include a check that every number in this README still comes out of the demo:
+
+```bash
+uv run pytest
+```
+
 ## Track your own brand
 
 ```bash
@@ -187,7 +193,7 @@ Ten questions, three tries and two engines give ranges of roughly ±15 points. T
 | Dashboard | One HTML page, one stylesheet and plain JavaScript drawing SVG; data in `data.js` so it opens from disk |
 | Windows key storage | Credential Manager, read with `ctypes` |
 | Tooling | [uv](https://docs.astral.sh/uv/), pytest, Ruff; one test file rebuilds the demo and checks every number in this README against it |
-| CI | GitHub Actions on Ubuntu (Python 3.11 and 3.14) and Windows (3.14): lint, tests, a script check of the dashboard, a demo build, and a gitleaks scan of every commit; at each release, a second workflow builds the demo and publishes it to GitHub Pages |
+| CI | GitHub Actions on Ubuntu (Python 3.11 and 3.14) and Windows (3.14): the README's commands as written, a check that the committed demo matches a fresh run, tests with and without the Gemini SDK, lint, a script check of the dashboard, and a gitleaks scan of every commit; at each release, a second workflow builds the demo and publishes it to GitHub Pages |
 
 ## Project structure
 
