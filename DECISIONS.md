@@ -16,7 +16,8 @@ source) and "named first" sit next to it.
 Ask an assistant the same question twice and you can get two different lists. A tracker
 that asks once and reports "you dropped from 3 mentions to 2" is mostly reporting noise.
 AnswerShare asks each question 3 times per engine by default and shows every rate with a
-95% range. A change between runs is only called real when its range doesn't include zero.
+95% range. A change between runs is only called real when its range doesn't include zero
+and it also passes the multiple-comparisons check in decision 3.
 
 Given up: three times the calls. On the free tiers used here that costs time, not money.
 
@@ -69,13 +70,14 @@ nothing. Aliases cover the common misses.
 
 The database keeps what each engine said and which sources it listed. Scores are
 recomputed every time a report is built. Fixing an alias or adding a rival re-scores the
-whole history consistently, with no migration.
+whole history consistently, with no rescoring step. (The one schema change so far, a record
+of which questions each run asked, is added by itself when an older database is opened.)
 
 ## 7. $0 to run
 
 | Engine | How it is reached | Cost |
 |---|---|---|
-| Gemini | Official `google-genai` SDK with Google Search grounding, on a free Google AI Studio key | $0 on the free tier |
+| Gemini | Official `google-genai` SDK with Google Search grounding, on a free Google AI Studio key, model `gemini-2.5-flash-lite` | $0 on the free tier |
 | Claude | Claude Code in headless mode with only its web search tool, on the user's Claude plan | $0 extra; counts against plan usage |
 
 ChatGPT, Perplexity and Google's AI Overviews have no free way to be probed live, so
@@ -91,6 +93,12 @@ two are read from the answers, so the answer that reports them has already been 
 of charging, as long as billing stays off on the key's project, which AnswerShare can't
 see, so the README says so plainly.
 
+The default Gemini model is `gemini-2.5-flash-lite` because, in December 2026, it is the
+only Gemini text model whose free tier includes Google Search grounding; `gemini-2.5-flash`
+was shut down on 1 December 2026 and newer Flash models ground only with billing on.
+Given up: Flash-Lite is the smallest model, so its answers may name fewer brands than the
+Gemini app does. The model is one line in the project file when that changes.
+
 ## 8. Check the probes against first-party data
 
 Probes are a sample of questions. First-party numbers are what actually happened: Bing
@@ -99,7 +107,10 @@ reports sessions from AI assistants. AnswerShare reads any CSV with a date and a
 For daily data it compares the last 28 days with the 28 before; for an export that already
 holds 28-day totals, such as a weekly history file, it compares the latest export with the
 one about four weeks earlier. Either way it then compares that direction with the probes
-over the same four weeks. When they disagree, the memo says so instead of picking one.
+over the same four weeks: the latest run against the run 21 to 35 days before it, or the
+run just before when there is none that far back. When they disagree, the memo says so
+instead of picking one. When the export ends more than 14 days away from the latest run,
+there is no verdict: the two would be measuring different months.
 
 ## 9. API answers are not the consumer apps
 
@@ -114,8 +125,9 @@ asking") instead of Claude Code's coding prompt.
 
 Claude Code normally loads the user's notes, settings, plugins and connected services.
 Each question runs in a new empty folder with `--safe-mode`, no MCP servers, slash
-commands off and only the WebSearch tool, so the answer can't be shaped by anything on
-the machine.
+commands off and only the WebSearch tool, so the user's own notes, skills, plugins, hooks
+and connected services can't shape the answer. Settings an organization's admin manages
+for Claude Code still apply, and the probe can't switch those off.
 
 ## 11. What counts as cited differs by engine, and is recorded as such
 
