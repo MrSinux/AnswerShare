@@ -19,7 +19,7 @@ AnswerShare asks each question 3 times per engine by default and shows every rat
 95% range. A change between runs is only called real when its range doesn't include zero
 and it also passes the multiple-comparisons check in decision 3.
 
-Given up: three times the calls. On the free tiers used here that costs time, not money.
+Given up: three times the calls. On a Claude plan that costs time and plan usage, not money; on Gemini it triples the billed searches.
 
 ## 3. Error bars that allow for clustered answers
 
@@ -73,11 +73,11 @@ recomputed every time a report is built. Fixing an alias or adding a rival re-sc
 whole history consistently, with no rescoring step. (The one schema change so far, a record
 of which questions each run asked, is added by itself when an older database is opened.)
 
-## 7. $0 to run
+## 7. $0 with Claude; Gemini needs billing
 
 | Engine | How it is reached | Cost |
 |---|---|---|
-| Gemini | Official `google-genai` SDK with Google Search grounding, on a free Google AI Studio key, model `gemini-2.5-flash-lite` | $0 on the free tier |
+| Gemini | Official `google-genai` SDK with Google Search grounding, on a Google AI Studio key with billing on, model `gemini-3.5-flash-lite` | Billed by Google: the first 5,000 searches a month free, then $14 per 1,000, plus tokens (Google's pricing page, December 2026) |
 | Claude | Claude Code in headless mode with only its web search tool, on the user's Claude plan | $0 extra; counts against plan usage |
 
 ChatGPT, Perplexity and Google's AI Overviews have no free way to be probed live, so
@@ -89,15 +89,19 @@ removes API-key variables from the child process and asks `claude auth status` (
 call) whether Claude Code is signed in to a Claude plan; any sign-in that bills per call
 stops the run before anything is asked. During the run it stops as soon as an answer
 reports paid extra usage, or plan usage at or above a set share (80% by default). Those
-two are read from the answers, so the answer that reports them has already been made. Gemini's free tier answers "quota exhausted" instead
-of charging, as long as billing stays off on the key's project, which AnswerShare can't
-see, so the README says so plainly.
+two are read from the answers, so the answer that reports them has already been made.
 
-The default Gemini model is `gemini-2.5-flash-lite` because, in December 2026, it is the
-only Gemini text model whose free tier includes Google Search grounding; `gemini-2.5-flash`
-was shut down on 1 December 2026 and newer Flash models ground only with billing on.
-Given up: Flash-Lite is the smallest model, so its answers may name fewer brands than the
-Gemini app does. The model is one line in the project file when that changes.
+Gemini was meant to be free too, and wasn't by the time it was tested. Until December 2026
+`gemini-2.5-flash-lite` grounded with Google Search on the free tier; on 19 December 2026 a
+new key was refused on it ("no longer available to new users"), refused search on the free
+tier of `gemini-3.5-flash-lite` (quota exceeded), and refused again once its project was on
+prepaid billing with no credits. So Gemini stays as an engine, documented as needing
+billing, and the $0 setup is Claude plus first-party data. Dropping Gemini would have lost
+the comparison between engines, which is half of what the dashboard shows. Each kind of
+refusal stops the Gemini engine with a plain message, so a run carries on with Claude.
+The default model is `gemini-3.5-flash-lite`, the one Google points new keys to. Given up:
+Flash-Lite is a small model, so its answers may name fewer brands than the Gemini app does.
+The model is one line in the project file.
 
 ## 8. Check the probes against first-party data
 

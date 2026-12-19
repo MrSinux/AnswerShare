@@ -9,14 +9,14 @@
   <a href="https://github.com/MrSinux/AnswerShare/actions/workflows/ci.yml"><img src="https://github.com/MrSinux/AnswerShare/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/python-3.11%2B-blue" alt="Python 3.11 or newer">
-  <img src="https://img.shields.io/badge/extra%20cost%20to%20run-%240-brightgreen" alt="Extra cost to run: $0">
+  <img src="https://img.shields.io/badge/extra%20cost%20with%20Claude-%240-brightgreen" alt="Extra cost with Claude: $0">
 </p>
 
 <p align="center"><a href="https://mrsinux.github.io/AnswerShare/"><b>Open the live demo</b></a> · fictional brands, simulated answers, no sign-up</p>
 
 **AnswerShare** tracks how often AI answer engines name your brand and cite your site when people ask the questions your customers ask.\
 It asks every question **three times per engine**, because AI answers change from one try to the next, and puts a **95% range** on every number, so a real change can be told apart from noise.\
-It probes **Gemini** (with Google Search, on a free key) and **Claude** (with web search, through Claude Code on your own plan), so it costs **$0** beyond a Claude plan you already have (Gemini alone needs nothing).\
+It probes **Claude** (with web search, through Claude Code on your own plan) and **Gemini** (with Google Search). With Claude alone it costs **$0** beyond a Claude plan you already have; Gemini's searches need billing on your Google Cloud project.\
 It checks itself against what your site already records: **Bing Copilot citations**, **Search Console AI impressions** and **GA4 visits from AI assistants**.\
 Each run ends in a one-page dashboard and a **"what to do Monday" memo**. Both are built by fixed rules, not by AI, so every sentence traces back to a count.
 
@@ -37,7 +37,7 @@ Rank trackers can't see that. AnswerShare measures **share of answers**: of the 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/how-it-works-dark.png">
-    <img src="docs/how-it-works.png" width="100%" alt="How a run works, in five steps. 1, write the questions customers ask (category, problem, comparison). 2, ask each engine three times: Gemini 2.5 Flash-Lite with Google Search on the free tier, and Claude through Claude Code with web search on your plan. 3, keep every raw answer in SQLite. 4, count by fixed rules: named, site cited, named first, only on questions that don't already name you. 5, a 95% range on every rate; a change is real only when its range leaves out zero and it passes a Benjamini-Hochberg check across all the run's comparisons. Below: your own data (Bing Copilot citations, Google AI impressions, GA4 visits from AI assistants, read only) feeds the outputs: a dashboard, a Monday memo and a check of whether your data agrees.">
+    <img src="docs/how-it-works.png" width="100%" alt="How a run works, in five steps. 1, write the questions customers ask (category, problem, comparison). 2, ask each engine three times: Gemini 3.5 Flash-Lite with Google Search (billing on), and Claude through Claude Code with web search on your plan. 3, keep every raw answer in SQLite. 4, count by fixed rules: named, site cited, named first, only on questions that don't already name you. 5, a 95% range on every rate; a change is real only when its range leaves out zero and it passes a Benjamini-Hochberg check across all the run's comparisons. Below: your own data (Bing Copilot citations, Google AI impressions, GA4 visits from AI assistants, read only) feeds the outputs: a dashboard, a Monday memo and a check of whether your data agrees.">
   </picture>
 </p>
 
@@ -96,13 +96,13 @@ uv run answershare site              # the dashboard, in site-build/
 
 | Engine | What AnswerShare calls | What you set up | Cost |
 | --- | --- | --- | --- |
-| **Gemini** | Google's `google-genai` SDK, model `gemini-2.5-flash-lite`, with the Google Search tool turned on | A free API key from [Google AI Studio](https://aistudio.google.com/apikey) on a project with **billing turned off** | $0 on the free tier, which grounds up to 500 requests a day |
+| **Gemini** | Google's `google-genai` SDK, model `gemini-3.5-flash-lite`, with the Google Search tool turned on | An API key from [Google AI Studio](https://aistudio.google.com/apikey) on a project with **billing turned on** | Billed by Google: per Google's pricing page in December 2026, the first 5,000 searches a month are free, then $14 per 1,000, plus the model's tokens. A run of ten questions with three tries is 30 searches |
 | **Claude** | [Claude Code](https://code.claude.com/docs) in headless mode (`claude -p`), model `sonnet`, with only its web search tool | Claude Code signed in to your Claude plan | $0 extra; it counts against your plan's usage |
 
 **Gemini key.** Set `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) in your shell, or keep it in a `.env` file that you never commit and run with `uv run --env-file .env answershare ...`. On Windows you can store it in Credential Manager instead, so it is never in a file: copy the key, then in PowerShell run `cmdkey /generic:AnswerShare/gemini /user:gemini "/pass:$(Get-Clipboard)"`. The key goes from the clipboard to the store without showing on screen or landing in your shell history.
-Keep billing off on the key's Google Cloud project. With billing off, the free tier answers "quota exhausted" when you run out; with billing on, the same calls are charged. AnswerShare can't see which one your project is set to.
+**Gemini needs billing.** Google Search on Gemini isn't free on a new key any more. On 19 December 2026 a new key's calls were refused three ways: `gemini-2.5-flash-lite` (the last model whose free tier included search) with "no longer available to new users", `gemini-3.5-flash-lite` on the free tier with "You exceeded your current quota", and the same project on prepaid billing with no credits with "Your prepayment credits are depleted". None of them was charged. AnswerShare stops the Gemini engine on each with a plain message (a quota refusal after three waits), so the rest of the run carries on with Claude. If you turn billing on, set a budget alert in Google Cloud. To stay at $0, run `--engines claude`.
 
-**Models.** Both can be changed in the project file, under `[engines.gemini]` and `[engines.claude]`, for example when Google retires a model. Google shut down `gemini-2.5-flash` on 1 December 2026 (calls now go to `gemini-3.5-flash-lite`), and its pricing page lists free Google Search grounding only for `gemini-2.5-flash-lite` among the text models; newer Flash models need billing for search. So Flash-Lite is the default.
+**Models.** Both can be changed in the project file, under `[engines.gemini]` and `[engines.claude]`, for example when Google retires a model. Google shut down `gemini-2.5-flash` on 1 December 2026 and has closed `gemini-2.5-flash-lite` to new keys, pointing them to `gemini-3.5-flash-lite`, so that is the default.
 
 **Claude Code.** AnswerShare uses `ANSWERSHARE_CLAUDE_BIN` if you set it, otherwise `claude` on your `PATH`, otherwise the newest copy inside the VS Code, VS Code Insiders or Cursor extension folders. Each question runs in a new empty folder with `--safe-mode`, no MCP servers, slash commands off and only the WebSearch tool, so your CLAUDE.md, skills, plugins, hooks and MCP servers can't shape the answer (settings an organization's admin manages still apply). Three guards keep it on your plan:
 
@@ -226,7 +226,7 @@ tests/            counting rules, statistics, both engines (with fakes), first-p
 ## What has been tested
 
 - **The Claude engine has run for real:** 84 answers on 17 December 2026 for three real projects, on Windows 11 with Claude Code 2.1 signed in to a Claude plan, with no errors and no guard stops.
-- **The Gemini engine has not made a live call yet.** It is built on Google's SDK and tested against a stand-in that returns the SDK's response shapes. Google's pricing page lists free Google Search grounding for `gemini-2.5-flash-lite` (up to 500 requests a day), but only a first real run confirms it; if it isn't there, `run --engines claude` works on its own.
+- **The Gemini engine hasn't answered a live question.** Its calls reached Google on 19 December 2026 and were refused for billing (see [The engines](#the-engines)), and billing wasn't turned on for a test. It is built on Google's SDK and tested against a stand-in that returns the SDK's response shapes, including those refusals. `run --engines claude` works on its own.
 - **Everything between the engines and the outputs** (counting rules, statistics, the memo, first-party files, resume, the dashboard data) is covered by the tests, which run in CI on Ubuntu with Python 3.11 and 3.14 and on Windows with Python 3.14. macOS hasn't been tested.
 - **The dashboard** has been checked in Chromium, in light and dark, by keyboard alone and with reduced motion. Other browsers haven't been tested.
 - **The demo is simulated.** Its engines are stand-ins with fixed seeds, run through the real pipeline, so it shows how the numbers behave, not how real engines answer.
@@ -237,7 +237,7 @@ tests/            counting rules, statistics, both engines (with fakes), first-p
 - **ChatGPT, Perplexity and Google's AI Overviews aren't probed.** None has a free way in. They show up only indirectly, through the first-party check: GA4 counts visits from ChatGPT and other assistants, and Search Console counts Google AI impressions.
 - **The questions decide the answer.** Rates describe your question set, not the whole internet. Write questions customers really ask, and keep the set stable between runs so runs compare.
 - **Fixed rules miss paraphrases.** "The payroll app from Penang" won't count as naming you. Aliases cover the common cases, and every answer can be read in the dashboard.
-- **Free tiers have quotas.** A long run can hit Gemini's daily limit or your Claude plan's guard; `--resume` finishes it later.
+- **Quotas and limits.** A long run can hit Gemini's rate limits or your Claude plan's guard; `--resume` finishes it later.
 - **Small samples give wide ranges.** That is the point of showing them: a 5-point move on ten questions is usually noise, and the dashboard says so.
 
 ## Decisions
