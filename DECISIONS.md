@@ -130,7 +130,8 @@ The live demo uses invented brands on `.example` domains (reserved for documenta
 simulated answers and made-up first-party numbers. The simulation runs through the same
 runner, store, scoring and dashboard as a real run, so the demo exercises the real
 pipeline. Real runs, keys and first-party exports stay on the owner's machine and out of
-git.
+git. The live copy is built from the code by a GitHub Actions workflow at each release and
+served on GitHub Pages, so it always matches the code and nothing is uploaded by hand.
 
 ## 14. Small, boring stack
 

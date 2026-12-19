@@ -12,6 +12,8 @@
   <img src="https://img.shields.io/badge/cost%20to%20run-%240-brightgreen" alt="Cost to run: $0">
 </p>
 
+<p align="center"><a href="https://mrsinux.github.io/AnswerShare/"><b>Open the live demo</b></a> · fictional brands, simulated answers, no sign-up</p>
+
 **AnswerShare** tracks how often AI answer engines name your brand and cite your site when people ask the questions your customers ask.\
 It asks every question **three times per engine**, because AI answers change from one try to the next, and puts a **95% range** on every number, so a real change can be told apart from noise.\
 It probes **Gemini** (with Google Search, on a free key) and **Claude** (with web search, through Claude Code on your own plan), so it costs **$0** to run.\
@@ -68,7 +70,7 @@ uv sync
 uv run answershare demo --site site-build
 ```
 
-Then open `site-build/index.html` in a browser. It works straight from disk; there is no server. The demo's memo is written to [`examples/demo/memo.md`](examples/demo/memo.md).
+Then open `site-build/index.html` in a browser. It works straight from disk; there is no server. The [live demo](https://mrsinux.github.io/AnswerShare/) is the same build, made from the code by a GitHub Actions workflow at each release. The demo's memo is written to [`examples/demo/memo.md`](examples/demo/memo.md).
 
 ## Track your own brand
 
@@ -185,7 +187,7 @@ Ten questions, three tries and two engines give ranges of roughly ±15 points. T
 | Dashboard | One HTML page, one stylesheet and plain JavaScript drawing SVG; data in `data.js` so it opens from disk |
 | Windows key storage | Credential Manager, read with `ctypes` |
 | Tooling | [uv](https://docs.astral.sh/uv/), pytest, Ruff; one test file rebuilds the demo and checks every number in this README against it |
-| CI | GitHub Actions on Ubuntu (Python 3.11 and 3.14) and Windows (3.14): lint, tests, a script check of the dashboard, a demo build, and a gitleaks scan of every commit |
+| CI | GitHub Actions on Ubuntu (Python 3.11 and 3.14) and Windows (3.14): lint, tests, a script check of the dashboard, a demo build, and a gitleaks scan of every commit; at each release, a second workflow builds the demo and publishes it to GitHub Pages |
 
 ## Project structure
 

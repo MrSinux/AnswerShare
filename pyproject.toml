@@ -1,6 +1,6 @@
 [project]
 name = "answershare"
-version = "0.1.0"
+version = "1.0.0"
 description = "Track how often AI answer engines name and cite your brand, with honest error bars."
 readme = "README.md"
 license = "MIT"

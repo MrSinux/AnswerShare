@@ -1,0 +1,46 @@
+name: Demo site
+
+# Builds the fictional demo from the code and serves it on GitHub Pages.
+# Runs when a release is published, or by hand; never on ordinary pushes.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build the demo
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2  # setup-uv has no moving major tag
+        with:
+          python-version: "3.14"
+      - name: Install
+        run: uv sync
+      - name: Build the synthetic demo and its dashboard
+        run: uv run answershare demo demo-build --site site-build
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site-build
+
+  deploy:
+    name: Publish to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
