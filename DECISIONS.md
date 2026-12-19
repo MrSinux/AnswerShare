@@ -107,10 +107,10 @@ reports sessions from AI assistants. AnswerShare reads any CSV with a date and a
 For daily data it compares the last 28 days with the 28 before; for an export that already
 holds 28-day totals, such as a weekly history file, it compares the latest export with the
 one about four weeks earlier. Either way it then compares that direction with the probes
-over the same four weeks: the latest run against the run 21 to 35 days before it, or the
-run just before when there is none that far back. When they disagree, the memo says so
-instead of picking one. When the export ends more than 14 days away from the latest run,
-there is no verdict: the two would be measuring different months.
+over the same four weeks: the latest run against the run 21 to 35 days before it. When
+they disagree, the memo says so instead of picking one. When no run sits that far back, or
+the export ends more than 14 days away from the latest run, there is no verdict: the two
+would be measuring different periods.
 
 ## 9. API answers are not the consumer apps
 
