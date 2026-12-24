@@ -242,7 +242,7 @@ tests/            counting rules, statistics, both engines (with fakes), first-p
 
 ## Decisions
 
-Why it asks three times, why rules and not AI do the counting, why only unprompted questions count, and what each choice gives up: [DECISIONS.md](DECISIONS.md).
+Why it asks three times, why rules and not AI do the counting, why only unprompted questions count, and what each choice gives up: [DECISIONS.md](DECISIONS.md). What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
