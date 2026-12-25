@@ -33,7 +33,10 @@ def pct(x: float | None) -> str:
 
 def pm(rate: dict) -> str:
     """A share with half the width of its 95% range, like "48% (±15)" for 35% to 65%. Where that
-    would reach below 0% or above 100%, the range itself: "13% (0% to 30%)"."""
+    would reach below 0% or above 100%, the range itself: "13% (0% to 30%)". With no answer to
+    count, "n/a"."""
+    if rate["rate"] is None:
+        return "n/a"
     share, half = whole(rate["rate"] * 100), whole((rate["hi"] - rate["lo"]) * 50)
     if share - half < 0 or share + half > 100:
         return f"{share}% ({pct(rate['lo'])} to {pct(rate['hi'])})"
@@ -57,9 +60,9 @@ def times(n: int, word: str = "try", words: str = "tries") -> str:
     return f"{n} {word if n == 1 else words}"
 
 
-def run_day(run: dict, latest: dict) -> str:
-    """The date of an earlier run, with its label or number when the latest is from the same day."""
-    if run["date"] != latest["date"]:
+def run_day(run: dict, runs: list[dict]) -> str:
+    """The date of a run, with its label or number when another run is from the same day."""
+    if sum(r["date"] == run["date"] for r in runs) < 2:
         return run["date"]
     return f"{run['date']} ({run.get('label') or 'run ' + str(run['id'])})"
 
@@ -68,8 +71,9 @@ def part_run(run: dict, in_file: int) -> str:
     """Says so when a run asked only some of the questions in the project file."""
     if run.get("questions", in_file) >= in_file:
         return ""
+    alone = "that one" if run["questions"] == 1 else "those"
     return (f"This run asked {run['questions']} of the {in_file} questions in the project file, so its "
-            "numbers rest on those alone.")
+            f"numbers rest on {alone} alone.")
 
 
 def short_run(run: dict, command: str = "") -> str:
@@ -80,11 +84,13 @@ def short_run(run: dict, command: str = "") -> str:
     pooled = (" An engine that answered less counts for less in the figures for all engines together."
               if len(run["engines"]) > 1 or len(run["missing"]) > 1 else "")
     rest = (f"To ask only the rest, run: {command}" if command
-            else "`uv run answershare report` prints the command that asks the rest.")
+            else "`uv run answershare report`, with the same `-p` if you use one, prints the command "
+                 "that asks the rest.")
     return f"This run isn't complete: {said}.{pooled} {rest}"
 
 
 def _top_rival(metrics: dict, rivals: list[str]) -> tuple[str, dict] | None:
+    rivals = [r for r in rivals if metrics[r]["mention"]["n"]]
     if not rivals:
         return None
     name = max(rivals, key=lambda r: metrics[r]["mention"]["rate"])
@@ -150,18 +156,23 @@ def build_memo(report: dict, max_actions: int = 6) -> str:
         word = "more" if move == "up" else "less"
         who = f"{engine_list(partial(ch))}'s answers" if partial(ch) else "AI answers"
         bottom = (f"{who} name {brand} {word} often: {pct(ch['before'])} of answers on "
-                  f"{run_day(since, latest)}, {pct(ch['after'])} now. That's bigger than the noise.")
+                  f"{run_day(since, runs)}, {pct(ch['after'])} now. That's bigger than the noise.")
         if partial(ch):
             bottom += (f" (Only {engine_list(partial(ch))} can be compared with that run; across "
                        f"this run's engines {brand} is named in {pm(allm['mention'])}.)")
         if _named(rival):
             bottom += f" {rival[0]} is still named in {pm(rival[1]['mention'])}."
+    elif not allm["mention"]["n"]:
+        bottom = (f"Every question answered in this run names {brand}, so there is nothing to count yet: "
+                  f"an answer about {brand} always names it. Ask at least one question that leaves "
+                  f"{brand} out.")
     else:
         bottom = f"AI answers name {brand} in {pm(allm['mention'])} of answers"
         if _named(rival):
             bottom += f", against {pm(rival[1]['mention'])} for {rival[0]}"
         elif rival:
-            bottom += ", and name none of your tracked rivals either"
+            bottom += ", and name none of your tracked rivals"
+            bottom += "" if allm["mention"]["k"] else " either"
         bottom += "." if move == "unknown" else ", with no change beyond the noise."
     if c_move in ("up", "down"):
         word = "more" if c_move == "up" else "less"
@@ -169,7 +180,7 @@ def build_memo(report: dict, max_actions: int = 6) -> str:
         verb = "cited" if move == c_move else "cite its site"
         only = f" ({engine_list(partial(c_ch))} only, the rest can't be compared)" if partial(c_ch) else ""
         bottom += (f" {lead} {verb} {word} often: {pct(c_ch['before'])} of answers on "
-                   f"{run_day(c_since, latest)}, {pct(c_ch['after'])} now{only}, which is bigger than the "
+                   f"{run_day(c_since, runs)}, {pct(c_ch['after'])} now{only}, which is bigger than the "
                    "noise.")
     label = f" ({latest['label']})" if latest.get("label") else ""
     lines += [f"# AnswerShare memo: {p['name']}", "",
@@ -188,7 +199,10 @@ def build_memo(report: dict, max_actions: int = 6) -> str:
     for e in ["all", *engines]:
         m = metrics[e]
         r = _top_rival(m, rivals)
-        rival_cell = f"{r[0]} {pm(r[1]['mention'])}" if _named(r) else ("none named" if r else "n/a")
+        if not r or not m[brand]["mention"]["n"]:
+            rival_cell = "n/a"  # no rivals, or nothing of yours to set them against
+        else:
+            rival_cell = f"{r[0]} {pm(r[1]['mention'])}" if _named(r) else "none named"
         lines.append(f"| {engine_name(e)} | {pm(m[brand]['mention'])} | {rival_cell} | "
                      f"{pm(m[brand]['citation'])} |")
     fair, asked = metrics["all"][brand]["questions"], metrics["all"][brand]["asked"]
@@ -223,10 +237,15 @@ def build_memo(report: dict, max_actions: int = 6) -> str:
                         real.append((abs(c["diff"]), text))
                     elif pct(c["before"]) != pct(c["after"]):
                         noise.append((abs(c["diff"]), text))
-        out = [f"**Since {run_day(since, latest)}**", ""]
+        out = [f"**Since {run_day(since, runs)}**", ""]
+        compared = {b for brands in chg.values() for b, row in brands.items() if any(row.values())}
+        if brand not in compared:
+            out.append(f"- {brand} can't be compared: no question that leaves it out was put to the same "
+                       "engine in both runs.")
         out += [f"- **Real:** {t}." for _, t in sorted(real, reverse=True)[:5]]
-        if not real:
-            out.append("- Nothing moved beyond the noise.")
+        if compared and not real:
+            out.append("- Nothing moved beyond the noise." if brand in compared else
+                       "- None of your rivals moved beyond the noise.")
         if noise:
             out.append(f"- Biggest move not called real (don't act on it yet): "
                        f"{sorted(noise, reverse=True)[0][1]}.")
@@ -240,6 +259,12 @@ def build_memo(report: dict, max_actions: int = 6) -> str:
 
     # Actions -------------------------------------------------------------
     actions: list[str] = []
+    if not allm["mention"]["n"]:
+        actions.append(
+            "**Ask the questions that leave you out.** Your project file has some this run didn't ask."
+            if any(not q["names_brand"] for q in questions.values()) else
+            f"**Add a question that leaves {brand} out.** Write it the way a customer who has never heard "
+            "of you would ask it.")
     others = [s for s in report["sources"] if not s["owner"]]
     picks = [(s, s["gap_answers"], s.get("gap_questions") or [], f"that named a rival but not {brand}")
              for s in sorted((s for s in others if s["gap_answers"] > 0),
@@ -354,7 +379,7 @@ def build_memo(report: dict, max_actions: int = 6) -> str:
     made = report.get("comparisons") or {}
     groups = (f"Your brand's {made['headline']} headline comparisons (all engines together) are checked "
               f"as one group, and the {made['breakdowns']} breakdowns (each engine, each rival) as "
-              "another. ") if any(made.values()) else ""
+              "another. ") if made.get("headline") else ""
     lines += [
         "## How to read this", "",
         f"Each question was asked {tries} {'time' if tries == 1 else 'times'} per engine, because AI "

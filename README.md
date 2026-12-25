@@ -158,7 +158,7 @@ value_column = "Citations"
 kind = "daily"                   # one row per day, or "snapshot" for rows of 28-day totals
 ```
 
-The first-party part is optional, and `check` tells you whether each file can be read. Any CSV with a date column and a number column works, if every date in it is written the same way: 2026-12-13, 20261213, 13/12/2026, 12/13/2026, 13.12.2026, 13 Dec 2026 or Dec 13, 2026, with or without a time after it. Dates that could be day first or month first are read day first, and `check` points that out. Column names differ from tool to tool, so copy them from your own file, and write paths with forward slashes on Windows too.
+The first-party part is optional, and `check` tells you whether each file can be read. Any CSV with a date column and a number column works, if every date in it is written the same way: 2026-12-13, 20261213, 13/12/2026, 12/13/2026, 13.12.2026, 13 Dec 2026 or Dec 13, 2026, with all four digits of the year, and with or without a time after it. Dates that could be day first or month first are read day first, and `check` points that out. Column names differ from tool to tool, so copy them from your own file, and write paths with forward slashes on Windows too.
 
 | Your data | Where it comes from |
 | --- | --- |

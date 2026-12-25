@@ -70,16 +70,18 @@ class SeriesResult:
 # Date layouts seen in analytics exports, tried in this order. Day-first comes before
 # month-first, so a file whose dates read both ways (every day 12 or less) is read day-first.
 DATE_FORMATS = ("%Y-%m-%d", "%Y%m%d", "%Y/%m/%d", "%d/%m/%Y", "%m/%d/%Y", "%d-%m-%Y", "%d.%m.%Y",
-                "%d %b %Y", "%d-%b-%Y", "%b %d, %Y", "%d %B %Y", "%B %d, %Y")
+                "%m-%d-%Y", "%d %b %Y", "%d-%b-%Y", "%b %d, %Y", "%d %B %Y", "%B %d, %Y")
+MONTH_FIRST = {"%d/%m/%Y": "%m/%d/%Y", "%d-%m-%Y": "%m-%d-%Y", "%d.%m.%Y": "%m.%d.%Y"}
 DATE_EXAMPLES = "2026-12-13, 20261213, 13/12/2026, 12/13/2026, 13.12.2026, 13 Dec 2026 or Dec 13, 2026"
 
 
 def _date_text(s: str) -> str:
-    """The date without a time after it, as in 2026-12-13T09:00:00Z or 12/13/2026 12:00:00 AM."""
+    """The date without a time after it, as in 2026-12-13T09:00:00Z, 12/13/2026 12:00:00 AM or
+    12/13/2026, 9 AM."""
     s = (s or "").strip()
     if len(s) > 10 and s[4:5] == "-":
         return s[:10]
-    return re.sub(r"\s+\d{1,2}:\d{2}.*$", "", s)
+    return re.sub(r"[,\s]+\d{1,2}(:\d{2}.*|\s*[ap]\.?m\.?)$", "", s, flags=re.IGNORECASE)
 
 
 def _parse_date(s: str, fmt: str = "%Y-%m-%d") -> date | None:
@@ -179,7 +181,7 @@ def load_series(spec: FirstPartySeries, root: Path) -> SeriesResult:
     if unreadable:
         empty.error = (f"{len(unreadable)} of {len(kept)} dates in {Path(path).name} aren't in one "
                        f"layout AnswerShare can read (for example \"{unreadable[0]}\"). It reads "
-                       f"{DATE_EXAMPLES}")
+                       f"{DATE_EXAMPLES}, with all four digits of the year")
         return empty
     for row in kept:
         d = _parse_date(row.get(spec.date_column) or "", fmt) if fmt else None
@@ -193,9 +195,9 @@ def load_series(spec: FirstPartySeries, root: Path) -> SeriesResult:
                        + (f' (for example "{sample}")' if sample else ""))
         return empty
     note = ""
-    if fmt == "%d/%m/%Y":
+    if fmt in MONTH_FIRST:
         texts = [r.get(spec.date_column) or "" for r in kept if (r.get(spec.date_column) or "").strip()]
-        swapped = [_parse_date(t, "%m/%d/%Y") for t in texts]
+        swapped = [_parse_date(t, MONTH_FIRST[fmt]) for t in texts]
         if None not in swapped and swapped != [_parse_date(t, fmt) for t in texts]:
             d = max(rows)
             note = (f"Its dates could be day first or month first; they were read day first, so the last "

@@ -28,6 +28,8 @@ The first release: ask AI assistants the questions your customers ask, three tim
 - Every hint in the terminal is now a command you can paste, with the right project file and run number in it.
 - Each run remembers the questions it asked. Adding a question used to make every earlier run look incomplete, and the "counted over" line counted the project file instead of the run.
 - A run of only some questions says so in the report, memo and dashboard.
+- A run whose questions all name your brand has nothing to count, so its rate shows as "n/a". It used to show as 0%.
+- Two runs with no question in common are no longer reported as "nothing moved".
 - Numbers meant for Gemini alone get no verdict when Gemini wasn't asked. They used to be set against Claude without a word.
 - A run you resume counts only the calls that are left, and `--label` shows next to the run.
 - Your own exports are only compared with the answers when both cover about the same four weeks.

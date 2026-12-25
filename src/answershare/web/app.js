@@ -44,7 +44,8 @@
     const half = Math.round((r.hi - r.lo) * 50);
     return share - half < 0 || share + half > 100;
   };
-  const rangeText = (r) => `${pct(r.lo)} to ${pct(r.hi)}`;
+  // A rate over no answers at all has no number: it shows as "n/a", never as 0%.
+  const rangeText = (r) => (r.lo === null ? "n/a" : `${pct(r.lo)} to ${pct(r.hi)}`);
   const margin = (r) => (lopsided(r) ? rangeText(r) : `±${Math.round((r.hi - r.lo) * 50)}`);
   const marginPts = (r) => (lopsided(r) ? rangeText(r) : `${margin(r)} pts`);
   const withMargin = (r) => (lopsided(r) ? `${pct(shareOf(r))} (${rangeText(r)})` : `${pct(shareOf(r))} ${margin(r)}`);
@@ -65,7 +66,13 @@
   const BRAND = P.brand.name;
   const RIVALS = P.rivals.map((r) => r.name);
   const runById = Object.fromEntries((D.runs || []).map((r) => [r.id, r]));
-  const runName = (id) => `${fmtDate(runById[id].date)}${runById[id].label ? ` (${runById[id].label})` : ""}`;
+  // Runs from the same day are told apart by their label or number.
+  const shared = (r) => D.runs.filter((x) => x.date === r.date).length > 1;
+  const runDay = (r) => `${fmtDate(r.date)}${shared(r) ? `, ${r.label || `run ${r.id}`}` : ""}`;
+  const runName = (id) => {
+    const r = runById[id];
+    return r.label ? `${fmtDate(r.date)} (${r.label})` : runDay(r);
+  };
   const engines = () => (state.engine === "all" ? D.engines : [state.engine]);
   const answersFor = (q, e) => (D.answers || []).filter((a) => a.question === q && a.engine === e)
     .sort((a, b) => a.sample - b.sample);
@@ -117,7 +124,19 @@
     return d;
   }
 
-  function lineChart(hostEl, { dates, series, aria, height = 210 }) {
+  // The stretches of runs that have a value, as [first, last]. A run without one breaks the line.
+  function stretches(values) {
+    const out = [];
+    values.forEach((v, i) => {
+      if (v === null) return;
+      const open = out[out.length - 1];
+      if (open && open[1] === i - 1) open[1] = i;
+      else out.push([i, i]);
+    });
+    return out;
+  }
+
+  function lineChart(hostEl, { dates, names, series, aria, height = 210 }) {
     hostEl.textContent = "";
     const W = Math.max(280, hostEl.clientWidth);
     const H = height;
@@ -141,10 +160,11 @@
 
     const focus = series.find((sr) => sr.focus);
     if (focus) {
-      const top = [];
-      const bottom = [];
-      focus.values.forEach((v, i) => { if (v) { top.push([x(i), y(v.hi)]); bottom.unshift([x(i), y(v.lo)]); } });
-      if (top.length > 1) {
+      for (const [from, to] of stretches(focus.values)) {
+        if (from === to) continue;
+        const part = focus.values.slice(from, to + 1);
+        const top = part.map((v, i) => [x(from + i), y(v.hi)]);
+        const bottom = part.map((v, i) => [x(from + i), y(v.lo)]).reverse();
         svgEl.append(s("path", { d: `${linePath(top)}L${bottom.map((p) => p.join(",")).join("L")}Z`,
           style: "fill:var(--you-wash);stroke:none" }));
       }
@@ -156,6 +176,16 @@
     if (focus) {
       svgEl.append(s("path", { d: linePath(focus.values.map((v, i) => (v ? [x(i), y(v.v)] : null))),
         style: "fill:none;stroke:var(--you);stroke-width:2;stroke-linejoin:round;stroke-linecap:round" }));
+    }
+    // A run with no neighbour to join to would leave no mark, so it gets a dot (and your brand its range).
+    for (const sr of series) {
+      const color = sr.focus ? "--you" : "--rival";
+      for (const [i, to] of stretches(sr.values)) {
+        if (i !== to || n === 1) continue;
+        const v = sr.values[i];
+        if (sr.focus) svgEl.append(s("line", { x1: x(i), x2: x(i), y1: y(v.hi), y2: y(v.lo), style: "stroke:var(--you-wash);stroke-width:8" }));
+        svgEl.append(s("circle", { cx: x(i), cy: y(v.v), r: 3, style: `fill:var(${color});stroke:var(--surface);stroke-width:2` }));
+      }
     }
 
     // End labels: your brand, plus the rival named most often at the last run.
@@ -203,7 +233,7 @@
       dotsG.setAttribute("visibility", "visible");
       rows.sort((a, b) => (b.focus - a.focus) || (b.v - a.v));
       const left = x(idx) + 14 > W - 180 ? x(idx) - 190 : x(idx) + 14;
-      tip.show(`Run of ${fmtDate(dates[idx])}`, rows, left, m.t);
+      tip.show(`Run of ${names[idx]}`, rows, left, m.t);
     }
     function hide() { cross.setAttribute("visibility", "hidden"); dotsG.setAttribute("visibility", "hidden"); tip.hide(); }
     hit.addEventListener("pointermove", (ev) => {
@@ -244,10 +274,15 @@
       const cy = top + i * rowH + rowH / 2;
       const y0 = cy - barH / 2;
       const x0 = x(0);
-      const x1 = x(r.rate);
       const g = s("g", { class: "bar-row" });
       g.append(s("text", { x: 0, y: cy + 4, class: r.focus ? "end-label" : "end-label muted",
         text: r.name.length > 16 ? `${r.name.slice(0, 15)}…` : r.name }));
+      if (!r.n) {
+        g.append(s("text", { x: x0 + 7, y: cy + 4, class: "end-label muted", text: "n/a, no answers to count" }));
+        svgEl.append(g);
+        return;
+      }
+      const x1 = x(r.rate);
       const w = x1 - x0;
       const color = r.focus ? "var(--you)" : "var(--rival)";
       if (w > 0.5) {
@@ -284,7 +319,7 @@
   function sparkline(values, w = 220, h = 34) {
     const svgEl = s("svg", { width: w, height: h, viewBox: `0 0 ${w} ${h}`, "aria-hidden": "true" });
     const vals = values.filter((v) => v !== null && v !== undefined);
-    if (vals.length < 2) return svgEl;
+    if (!stretches(values).some(([from, to]) => to > from)) return svgEl;
     const max = Math.max(...vals, 0.0001);
     const min = Math.min(...vals, 0);
     const x = (i) => 4 + (i * (w - 8)) / (values.length - 1);
@@ -292,7 +327,9 @@
     svgEl.append(s("path", { d: linePath(values.map((v, i) => (v === null ? null : [x(i), y(v)]))),
       style: "fill:none;stroke:var(--rival);stroke-width:1.5;stroke-linejoin:round" }));
     const li = values.length - 1;
-    svgEl.append(s("circle", { cx: x(li), cy: y(values[li]), r: 3.5, style: "fill:var(--you);stroke:var(--surface);stroke-width:2" }));
+    if (values[li] !== null) {
+      svgEl.append(s("circle", { cx: x(li), cy: y(values[li]), r: 3.5, style: "fill:var(--you);stroke:var(--surface);stroke-width:2" }));
+    }
     return svgEl;
   }
 
@@ -335,7 +372,7 @@
     $("demo-banner").hidden = !D.demo;
     $("generated").textContent = `Built ${D.generated_at.slice(0, 10)} by AnswerShare.`;
     const cmp = D.comparisons;
-    if (cmp && cmp.headline + cmp.breakdowns > 0 && $("real-note")) {
+    if (cmp && cmp.headline > 0 && $("real-note")) {
       $("real-note").textContent = "A change is called real when its 95% range leaves out zero and it also passes a "
         + `Benjamini-Hochberg check. The brand's headline comparisons (all engines together) are checked as one group of ${cmp.headline}, `
         + `and the breakdowns (each engine, each rival) as another group of ${cmp.breakdowns}.`;
@@ -353,17 +390,20 @@
     const m = D.metrics[e][BRAND];
     const fig = $("hero-figure");
     fig.textContent = pct(m.mention.rate);
-    fig.append(el("span", { class: "range", text: marginPts(m.mention) }));
-    $("hero-label").textContent = e === "all"
+    const counted = m.mention.n > 0;
+    if (counted) fig.append(el("span", { class: "range", text: marginPts(m.mention) }));
+    $("hero-label").textContent = !counted ? `No answer to count for ${BRAND}` : e === "all"
       ? `of AI answers name ${BRAND}`
       : `of ${engineName(e)}'s answers name ${BRAND}`;
-    $("hero-note").textContent = `95% range ${pct(m.mention.lo)} to ${pct(m.mention.hi)}, over the ${m.questions} of ${m.asked} questions that don't already name ${BRAND}.`;
+    $("hero-note").textContent = counted
+      ? `95% range ${rangeText(m.mention)}, over the ${m.questions} of ${m.asked} questions that don't already name ${BRAND}.`
+      : `Every question answered here names ${BRAND}, and an answer about ${BRAND} always names it. Ask at least one question that leaves ${BRAND} out.`;
     const latest = D.runs[D.runs.length - 1];
     if (missingText(latest)) {
       $("hero-note").textContent += ` This run isn't complete: ${missingText(latest)}.${D.engines.length > 1 ? ' An engine that answered less counts for less in "All engines".' : ""}`;
     }
     if (latest.questions < P.questions.length) {
-      $("hero-note").textContent += ` This run asked ${latest.questions} of the ${P.questions.length} questions in the project file, so its numbers rest on those alone.`;
+      $("hero-note").textContent += ` This run asked ${latest.questions} of the ${P.questions.length} questions in the project file, so its numbers rest on ${latest.questions === 1 ? "that one" : "those"} alone.`;
     }
     const v = $("hero-verdict");
     v.textContent = "";
@@ -372,22 +412,22 @@
       const { c, run } = ch;
       let cls = "neutral";
       let icon = "=";
-      let text = `Named: no change beyond the noise since ${fmtDate(run.date)}`;
+      let text = `Named: no change beyond the noise since ${runDay(run)}`;
       if (c.real) {
         cls = c.diff > 0 ? "good" : "warn";
         icon = c.diff > 0 ? "↑" : "!";
-        text = `Named: ${c.diff > 0 ? "up" : "down"} ${points(c.diff).replace(/^[+−]/, "")} points since ${fmtDate(run.date)} (${pct(c.before)} then). A real change.`;
+        text = `Named: ${c.diff > 0 ? "up" : "down"} ${points(c.diff).replace(/^[+−]/, "")} points since ${runDay(run)} (${pct(c.before)} then). A real change.`;
       } else if (c.clear_of_zero) {
-        text = `Named: ${points(c.diff)} points since ${fmtDate(run.date)}, not beyond the noise once its group of comparisons is counted`;
+        text = `Named: ${points(c.diff)} points since ${runDay(run)}, not beyond the noise once its group of comparisons is counted`;
       }
       v.append(el("span", { class: `verdict ${cls}` }, el("span", { class: "ico", "aria-hidden": "true", text: icon }), text + onlyEngines(c)));
     }
-    const rivals = RIVALS.map((r) => [r, D.metrics[e][r]]).sort((a, b) => b[1].mention.rate - a[1].mention.rate);
+    const rivals = RIVALS.map((r) => [r, D.metrics[e][r]]).filter(([, r]) => counted && r.mention.n).sort((a, b) => b[1].mention.rate - a[1].mention.rate);
     const bl = $("bottom-line");
     bl.textContent = "";
     $("rival-head").hidden = !rivals.length;
     if (rivals.length && rivals[0][1].mention.rate === 0) {
-      bl.append(el("p", { class: "bottom-line", text: "None of your tracked rivals is named in these answers either." }));
+      bl.append(el("p", { class: "bottom-line", text: `None of your tracked rivals is named in these answers${m.mention.k ? "" : " either"}.` }));
     } else if (rivals.length) {
       const [name, rm] = rivals[0];
       const gap = Math.round((rm.mention.rate - m.mention.rate) * 100);
@@ -428,16 +468,16 @@
     ];
     for (const t of tiles) {
       const value = el("div", { class: "k-value" }, t.value || pct(t.rate.rate));
-      if (t.rate) value.append(el("small", { text: marginPts(t.rate) }));
+      if (t.rate && t.rate.n) value.append(el("small", { text: marginPts(t.rate) }));
       const tile = el("div", { class: "kpi" }, el("div", { class: "k-label", text: t.label }), value);
       if (t.delta) {
         const { c, run } = t.delta;
         tile.append(el("div", { class: `k-delta${c.real && c.diff > 0 ? " up" : ""}`,
-          text: `${points(c.diff)} pts since ${fmtDate(run.date)}${c.real ? ", a real change" : ", not called real"}${onlyEngines(c)}` }));
+          text: `${points(c.diff)} pts since ${runDay(run)}${c.real ? ", a real change" : ", not called real"}${onlyEngines(c)}` }));
       } else if (t.note) {
         tile.append(el("div", { class: "k-delta", text: t.note }));
       } else {
-        tile.append(el("div", { class: "k-delta", text: `${t.rate.k} of ${t.rate.n} answers` }));
+        tile.append(el("div", { class: "k-delta", text: t.rate.n ? `${t.rate.k} of ${t.rate.n} answers` : "No answers to count" }));
       }
       if (t.spark && t.spark.length > 1) tile.append(sparkline(t.spark));
       wrap.append(tile);
@@ -458,15 +498,19 @@
     const skipped = e === "all" ? (D.history_skipped || []) : [];
     if (skipped.length) {
       // Runs that didn't use every engine of the latest run would mix engines on this line.
-      legend.append(el("span", { text: `Left out: ${skipped.map((r) => `${fmtDate(r.date)} (${r.engines.map(engineName).join(", ")} only)`).join(", ")}. Pick an engine to see ${skipped.length === 1 ? "it" : "them"}.` }));
+      legend.append(el("span", { text: `Left out: ${skipped.map((r) => `${runDay(runById[r.run])} (${r.engines.map(engineName).join(", ")} only)`).join(", ")}. Pick an engine to see ${skipped.length === 1 ? "it" : "them"}.` }));
     }
     const short = D.runs.filter((r) => runs.includes(r.id) && missingText(r));
     if (short.length) {
-      legend.append(el("span", { text: `Not complete: ${short.map((r) => `${fmtDate(r.date)} (${missingText(r)})`).join(", ")}.` }));
+      legend.append(el("span", { text: `Not complete: ${short.map((r) => `${runDay(r)} (${missingText(r)})`).join(", ")}.` }));
     }
     const fewer = D.runs.filter((r) => runs.includes(r.id) && r.questions < P.questions.length);
     if (fewer.length) {
-      legend.append(el("span", { text: `Asked fewer questions: ${fewer.map((r) => `${fmtDate(r.date)} (${r.questions} of ${P.questions.length})`).join(", ")}.` }));
+      legend.append(el("span", { text: `Asked fewer questions: ${fewer.map((r) => `${runDay(r)} (${r.questions} of ${P.questions.length})`).join(", ")}.` }));
+    }
+    const uncounted = (hist[BRAND] || []).filter((h) => !h.mention.n).map((h) => runDay(runById[h.run]));
+    if (uncounted.length) {
+      legend.append(el("span", { text: `No point for ${BRAND}: ${uncounted.join(", ")} (every question answered names ${BRAND}).` }));
     }
     const target = $("trend");
     target.textContent = "";
@@ -474,7 +518,7 @@
       const head = ["Run", `${BRAND} named`, "95% range", `${BRAND} cited`, ...RIVALS.map((r) => `${r} named`)];
       const rows = runs.map((_, i) => {
         const f = hist[BRAND][i];
-        return [runName(runs[i]), pct(f.mention.rate), `${pct(f.mention.lo)} to ${pct(f.mention.hi)}`, pct(f.citation.rate),
+        return [runName(runs[i]), pct(f.mention.rate), rangeText(f.mention), pct(f.citation.rate),
           ...RIVALS.map((r) => pct(hist[r] && hist[r][i] ? hist[r][i].mention.rate : null))];
       });
       target.style.display = "block";
@@ -492,10 +536,10 @@
         focus: b === BRAND,
         values: runs.map((_, i) => {
           const h = hist[b] && hist[b][i];
-          return h ? { v: h[metric].rate, lo: h[metric].lo, hi: h[metric].hi } : null;
+          return h && h[metric].n ? { v: h[metric].rate, lo: h[metric].lo, hi: h[metric].hi } : null;
         }),
       }));
-      lineChart(chartHost, { dates, series, aria: `${title} over ${dates.length} runs, ${engineName(e)}` });
+      lineChart(chartHost, { dates, names: runs.map(runName), series, aria: `${title} over ${dates.length} runs, ${engineName(e)}` });
     }
   }
 
@@ -504,14 +548,14 @@
     const rows = [BRAND, ...RIVALS].map((b) => {
       const r = D.metrics[e][b].mention;
       return { name: b, focus: b === BRAND, rate: r.rate, lo: r.lo, hi: r.hi, k: r.k, n: r.n };
-    }).sort((a, b) => b.rate - a.rate);
+    }).sort((a, b) => (b.rate ?? -1) - (a.rate ?? -1));
     const target = $("brands");
     if (state.tables.brands) {
       target.textContent = "";
       target.append(dataTable(["Brand", "Named", "95% range", "Answers", "Site cited", "Named first"],
         rows.map((r) => {
           const m = D.metrics[e][r.name];
-          return [r.name, pct(r.rate), `${pct(r.lo)} to ${pct(r.hi)}`, `${r.k} of ${r.n}`, pct(m.citation.rate), pct(m.top.rate)];
+          return [r.name, pct(r.rate), rangeText(r), `${r.k} of ${r.n}`, pct(m.citation.rate), pct(m.top.rate)];
         })));
       return;
     }
@@ -554,8 +598,10 @@
     const target = $("sources");
     target.textContent = "";
     if (!list.length) {
-      target.append(el("p", { class: "sub", text: anyRival
-        ? `No gaps: every answer that named a rival also named ${BRAND}.`
+      const gaps = answers.filter((a) => !a.hits[BRAND].mentioned && RIVALS.some((r) => a.hits[r].mentioned)).length;
+      target.append(el("p", { class: "sub", text: gaps
+        ? `${gaps} ${gaps === 1 ? "answer" : "answers"} named a rival but not ${BRAND}, without citing a site.`
+        : anyRival ? `No gaps: every answer that named a rival also named ${BRAND}.`
         : `Every answer named ${BRAND}, or cited no other site.` }));
       return;
     }
@@ -578,9 +624,12 @@
       const shown = engines().filter((e) => row.engines[e]);
       const k = shown.reduce((t, e) => t + row.engines[e].k, 0);
       const n = shown.reduce((t, e) => t + row.engines[e].n, 0);
-      return { row, k, n };
+      const rivals = shown.reduce((t, e) => t + Object.values(row.engines[e].rivals).reduce((x, y) => x + y, 0), 0);
+      return { row, k, n, rivals };
     });
-    return rows.sort((a, b) => (a.row.names_brand - b.row.names_brand) || (a.k / (a.n || 1) - b.k / (b.n || 1)));
+    // Questions this run didn't ask go last; then the ones that name you; then gaps come first.
+    return rows.sort((a, b) => ((b.n > 0) - (a.n > 0)) || (a.row.names_brand - b.row.names_brand)
+      || (a.k / (a.n || 1) - b.k / (b.n || 1)) || ((b.rivals > 0) - (a.rivals > 0)));
   }
 
   function renderQuestions() {
@@ -614,12 +663,12 @@
       const n = shown.reduce((t, e) => t + (row.engines[e] ? row.engines[e].n : 0), 0);
       const top = Object.entries(rivalTotals).sort((a, b) => b[1] - a[1]).slice(0, 3)
         .map(([r, k]) => `${r} ${k}/${n}`).join(", ");
-      tr.append(el("td", { class: "rivals-cell", text: top || "none" }));
+      tr.append(el("td", { class: "rivals-cell", text: top || (n ? "none" : "no data") }));
       body.append(tr);
     }
     table.append(body);
     const latest = D.runs[D.runs.length - 1];
-    $("questions-note").textContent = `From the run of ${fmtDate(latest.date)}. Gaps (rivals named, you not) are listed first.`;
+    $("questions-note").textContent = `From the run of ${runDay(latest)}. Gaps (rivals named, you not) are listed first.`;
   }
 
   function openQuestion(id) {
@@ -705,8 +754,9 @@
         srcs.append(el("span", { class: `src${yours ? " you" : ""}`, title: src.url, text: h }));
       }
       grid.append(el("article", { class: "answer" }, head, highlighted(a.text), a.sources.length ? srcs : null,
-        el("div", { class: "frac", style: "margin-top:8px", text: `Model: ${a.model}${a.sources.length ? ` · ${a.sources.length} sources` : ""}` })));
+        el("div", { class: "frac", style: "margin-top:8px", text: `Model: ${a.model}${a.sources.length ? ` · ${a.sources.length} ${a.sources.length === 1 ? "source" : "sources"}` : ""}` })));
     }
+    if (!grid.childNodes.length) grid.append(el("p", { class: "sub", text: "No answer to this question in the latest run." }));
   }
 
   function renderFirstParty() {

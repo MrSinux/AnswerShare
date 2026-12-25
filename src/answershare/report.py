@@ -135,7 +135,7 @@ def _metrics(scored: Scored, project: Project, unprompted: dict, seed: int) -> d
             for j, metric in enumerate(("mention", "citation", "top")):
                 g = scored.groups(b.name, engine, metric, unprompted)
                 row[metric] = stats.rate(list(g.values()), seed=seed + 31 * i + 7 * j).as_dict()
-            row["voice"] = voice_counts[b.name] / voice_total if voice_total else 0.0
+            row["voice"] = voice_counts[b.name] / voice_total if voice_total else None
             row["questions"] = sum(1 for q in asked if b.name in unprompted[q])
             row["asked"] = len(asked)
             per_brand[b.name] = row

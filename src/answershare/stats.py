@@ -39,6 +39,8 @@ class Rate:
         return (self.hi - self.lo) / 2
 
     def as_dict(self) -> dict:
+        if not self.n:  # nothing was counted, which is not the same as 0%
+            return {"rate": None, "lo": None, "hi": None, "k": 0, "n": 0}
         return {"rate": self.rate, "lo": self.lo, "hi": self.hi, "k": self.k, "n": self.n}
 
 

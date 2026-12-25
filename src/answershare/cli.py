@@ -128,7 +128,7 @@ def cmd_run(args) -> int:
         return _usage_error(_leftovers_message(args, left))
     names = project.engines
     done: set = set()
-    if args.engines:
+    if args.engines is not None:
         names = tuple(dict.fromkeys(n.strip().lower() for n in args.engines.split(",") if n.strip()))
         if not names:
             return _usage_error("--engines names no engine. For example: --engines claude")
@@ -136,7 +136,7 @@ def cmd_run(args) -> int:
         return _usage_error("--samples must be 1 or more.")
     samples = args.samples or project.samples
     questions = project.questions
-    if args.questions:
+    if args.questions is not None:
         wanted = [q.strip() for q in args.questions.split(",") if q.strip()]
         known = {q.id for q in project.questions}
         unknown = [q for q in wanted if q not in known]
@@ -180,6 +180,10 @@ def cmd_run(args) -> int:
     calls = {name: sum((q.id, name, s) not in done for q in questions for s in range(1, samples + 1))
              for name in names}
     if not any(calls.values()):
+        if args.label:
+            with Store(project.db_path) as store:
+                store.set_label(args.resume, args.label)
+            print(f"Run {args.resume} is now labelled \"{args.label}\".")
         print(f"Run {args.resume} already has every answer, so there is nothing to ask.")
         return 0
     print(f"{project.name}: {plural(len(questions), 'question')} x "
@@ -235,8 +239,21 @@ def _say_whats_missing(args, project, store, run_id: int) -> int:
     return have
 
 
-def _no_runs(args) -> str:
-    return f"No runs yet. First run: {_command(args, 'run')}"
+def _no_runs(args, project) -> str:
+    """Why there is nothing to show: no run yet, a run that got no answers, or question ids that
+    have all been changed since."""
+    first = _command(args, "run")
+    with Store(project.db_path) as store:
+        runs = store.runs()
+        if not runs:
+            return f"No runs yet. First run: {first}"
+        held = {a.question_id for a in store.answers()}
+    if not held:
+        resume = _command(args, "run", f"--resume {runs[-1].id}")
+        return f"Run {runs[-1].id} has no answers yet. To ask its questions, run: {resume}"
+    return (f"The answers saved so far are for question ids that aren't in the project file any more: "
+            f"{', '.join(sorted(held))}. Give a question its old id back to count them, or ask the new "
+            f"ones: {first}")
 
 
 def _write_error(path, e: OSError, what: str) -> int:
@@ -257,7 +274,7 @@ def cmd_report(args) -> int:
     with Store(project.db_path) as store:
         report = build_report(project, store, include_answers=False)
     if report.get("empty"):
-        print(_no_runs(args))
+        print(_no_runs(args, project))
         return 1
     if args.json:
         print(json.dumps(report, indent=2))
@@ -288,7 +305,7 @@ def cmd_memo(args) -> int:
     with Store(project.db_path) as store:
         report = build_report(project, store, include_answers=False)
     if report.get("empty"):
-        print(_no_runs(args))
+        print(_no_runs(args, project))
         return 1
     memo = build_memo(report)
     if args.out:
@@ -316,8 +333,7 @@ def cmd_site(args) -> int:
     with Store(project.db_path) as store:
         empty = not any(known_answers(project, store.answers(r.id)) for r in store.runs())
     if empty:
-        print(f"No runs yet, so the dashboard in {out} only says so. "
-              f"Ask the questions first: {_command(args, 'run')}")
+        print(f"{_no_runs(args, project)}\nUntil then the dashboard in {out} has nothing to show.")
         return 0
     print(f"Dashboard written to {out}. Open index.html in a browser.")
     return 0

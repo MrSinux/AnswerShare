@@ -29,6 +29,8 @@ SECTIONS = {
     "firstparty": ("name", "file", "date_column", "value_column", "kind", "where", "engine_hint"),
 }
 LISTS = ("rivals", "questions", "firstparty")  # written as [[name]], once per entry
+BACKSLASH = ("In TOML a backslash in \"...\" starts a code, so write Windows paths with forward "
+             "slashes: C:/exports/file.csv")
 
 
 class ConfigError(ValueError):
@@ -49,9 +51,16 @@ def _toml_hint(message: str) -> str:
         return (". The same name is used twice. Rivals, questions and first-party files each need "
                 "double brackets, like [[questions]]")
     if "hex value" in message or "Unescaped" in message:
-        return (". In TOML a backslash in \"...\" starts a code, so write Windows paths with forward "
-                "slashes: C:/exports/file.csv")
+        return f". {BACKSLASH}"
     return ""
+
+
+def _path_text(value: str, where: str) -> str:
+    """TOML reads "exports\\bing.csv" with one backslash as a control character and "ing.csv",
+    without an error. No path holds one, so say what happened."""
+    if any(unicodedata.category(ch) == "Cc" for ch in value):
+        raise ConfigError(f"{where} isn't a path that can be read: {value!r}. {BACKSLASH}")
+    return value
 
 
 def _only_known(raw: dict, allowed: tuple[str, ...], where: str) -> None:
@@ -250,7 +259,7 @@ def load_project(path: str | Path) -> Project:
             series.append(
                 FirstPartySeries(
                     name=s["name"],
-                    file=s["file"],
+                    file=_path_text(s["file"], f"[[firstparty]] #{i + 1}: file"),
                     date_column=s["date_column"],
                     value_column=s["value_column"],
                     kind=s.get("kind", "daily"),
@@ -266,7 +275,7 @@ def load_project(path: str | Path) -> Project:
             raise ConfigError(f"[[firstparty]] {s['name']}: engine_hint must be "
                               f"{' or '.join(LIVE_ENGINES)}, or left out")
 
-    data_dir = Path(str(meta.get("data_dir", "answershare-data")))
+    data_dir = Path(_path_text(str(meta.get("data_dir", "answershare-data")), "[project] data_dir"))
     if not data_dir.is_absolute():
         data_dir = path.parent / data_dir
 
