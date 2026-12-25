@@ -11,11 +11,9 @@ from .models import Answer, Question, Run
 from .store import Store, now_iso
 
 
-def resume_questions(project: Project, original: Run) -> tuple[Question, ...]:
-    """The questions a run started with, so resuming fills the same grid: all of them, or the
-    ones picked with --questions. Ids since removed from the project file are left out."""
-    if original.questions is None:
-        return project.questions
+def asked_questions(project: Project, original: Run) -> tuple[Question, ...]:
+    """The questions a run started with, so resuming fills the same grid, whatever has been added
+    to the project file since. Ids since removed from the file are left out."""
     return tuple(q for q in project.questions if q.id in original.questions)
 
 
@@ -35,13 +33,14 @@ def run(
     samples = samples or project.samples
     if resume_run_id is not None:
         run_id = resume_run_id
-        questions = questions or resume_questions(project, store.run(run_id))
+        if label:
+            store.set_label(run_id, label)
+        questions = questions or asked_questions(project, store.run(run_id))
         done = store.done_cells(run_id)
     else:
         questions = questions or project.questions
-        limited = {q.id for q in questions} != {q.id for q in project.questions}
         run_id = store.new_run(tuple(engines), samples, label=label, started_at=started_at,
-                               questions=tuple(q.id for q in questions) if limited else None)
+                               questions=tuple(q.id for q in questions))
         done = set()
 
     total = len(questions) * len(engines) * samples

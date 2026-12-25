@@ -17,7 +17,7 @@ from . import firstparty, stats
 from .config import Project
 from .detect import BrandHit, mention_offsets, score_answer, source_host
 from .models import Answer, Run
-from .runner import resume_questions
+from .runner import asked_questions
 from .store import Store
 
 ALL = "all"
@@ -113,7 +113,7 @@ def known_answers(project: Project, answers: list[Answer]) -> list[Answer]:
 def _missing(project: Project, run: Run, answers: list[Answer]) -> dict[str, list[int]]:
     """{engine: [answers it gave, answers it should have]} for each engine that fell short in a
     run: it stopped part-way, or some of its calls failed."""
-    due = len(resume_questions(project, run)) * run.samples
+    due = len(asked_questions(project, run)) * run.samples
     gave = Counter(a.engine for a in answers)
     return {e: [gave[e], due] for e in run.engines if gave[e] < due}
 
@@ -129,13 +129,15 @@ def _metrics(scored: Scored, project: Project, unprompted: dict, seed: int) -> d
                 for b, hit in h.items():
                     voice_counts[b] += int(hit.mentioned)
         voice_total = sum(voice_counts.values())
+        asked = {a.question_id for a in scored.answers if engine in (ALL, a.engine)}
         for i, b in enumerate(project.brands):
             row = {}
             for j, metric in enumerate(("mention", "citation", "top")):
                 g = scored.groups(b.name, engine, metric, unprompted)
                 row[metric] = stats.rate(list(g.values()), seed=seed + 31 * i + 7 * j).as_dict()
             row["voice"] = voice_counts[b.name] / voice_total if voice_total else 0.0
-            row["questions"] = sum(1 for q in unprompted if b.name in unprompted[q])
+            row["questions"] = sum(1 for q in asked if b.name in unprompted[q])
+            row["asked"] = len(asked)
             per_brand[b.name] = row
         out[engine] = per_brand
     return out
@@ -361,6 +363,7 @@ def build_report(project: Project, store: Store, include_answers: bool = True) -
         {"id": r.id, "date": _date(r.started_at), "label": r.label, "samples": r.samples,
          "engines": scored_runs[r.id].engines(), "answers": len(scored_runs[r.id].answers),
          "missing": _missing(project, r, kept[r.id]),
+         "questions": len(asked_questions(project, r)),
          "errors": len(known_answers(project, store.answers(r.id, include_errors=True)))
          - len(scored_runs[r.id].answers)}
         for r in runs

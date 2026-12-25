@@ -13,6 +13,7 @@ from .detect import host_of
 from .engines import LIVE_ENGINES
 from .models import Brand, Question
 
+DEFAULT_PROJECT = "answershare.toml"
 INTENTS = ("category", "problem", "comparison", "brand")
 
 
@@ -32,6 +33,25 @@ LISTS = ("rivals", "questions", "firstparty")  # written as [[name]], once per e
 
 class ConfigError(ValueError):
     pass
+
+
+def command(project_file: str | Path, verb: str, rest: str = "") -> str:
+    """A command the reader can paste as it is, pointing at the same project file."""
+    project = "" if str(project_file) == DEFAULT_PROJECT else f' -p "{project_file}"'
+    return f"uv run answershare {verb}{project}{' ' + rest if rest else ''}"
+
+
+def _toml_hint(message: str) -> str:
+    """What the common slips look like in Python's TOML messages, and how to fix them."""
+    if "Illegal character '\\n'" in message or "Unterminated string" in message:
+        return ". A closing quote is probably missing there"
+    if "twice" in message or "overwrite" in message:
+        return (". The same name is used twice. Rivals, questions and first-party files each need "
+                "double brackets, like [[questions]]")
+    if "hex value" in message or "Unescaped" in message:
+        return (". In TOML a backslash in \"...\" starts a code, so write Windows paths with forward "
+                "slashes: C:/exports/file.csv")
+    return ""
 
 
 def _only_known(raw: dict, allowed: tuple[str, ...], where: str) -> None:
@@ -161,19 +181,18 @@ def _clean_domain(d: str) -> str:
 
 
 def load_project(path: str | Path) -> Project:
-    path = Path(path).resolve()
+    given, path = path, Path(path).resolve()
     if path.is_dir():
         raise ConfigError(f"{path} is a folder. Give the project file inside it with -p")
     if not path.exists():
-        raise ConfigError(f"project file not found: {path}. To make one, run: uv run answershare init. "
-                          "If you have one somewhere else, give its path with -p")
+        raise ConfigError(f"project file not found: {path}. If you have one somewhere else, give its "
+                          f"path with -p. To make this one, run: {command(given, 'init')}")
     try:
         # utf-8-sig: Windows PowerShell 5.1 and Notepad save UTF-8 with a byte-order mark.
         raw = tomllib.loads(path.read_bytes().decode("utf-8-sig"))
     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
-        slashes = (". In TOML a backslash in \"...\" starts a code, so write Windows paths with forward "
-                   "slashes: C:/exports/file.csv") if re.search(r"hex value|\\", str(e)) else ""
-        raise ConfigError(f"{path.name} isn't valid TOML (saved as UTF-8?): {e}{slashes}") from None
+        what = "saved as UTF-8" if isinstance(e, UnicodeDecodeError) else "valid TOML"
+        raise ConfigError(f"{path.name} isn't {what}: {e}{_toml_hint(str(e))}") from None
     except OSError as e:
         raise ConfigError(f"couldn't open {path}: {e.strerror or e}") from None
     _check_names(raw)
@@ -207,7 +226,10 @@ def load_project(path: str | Path) -> Project:
 
     run = _table(raw, "run", "[run]")
     # Without a list, only Claude is asked: an engine that bills must be named to be used.
-    engines = tuple(e.strip().lower() for e in _texts(run.get("engines", ["claude"]), "[run] engines"))
+    engines = tuple(e.strip().lower() for e in _texts(run.get("engines", ["claude"]), "[run] engines")
+                    if e.strip())
+    if not engines:
+        raise ConfigError(f"[run] engines is empty. Name at least one of: {', '.join(LIVE_ENGINES)}")
     samples = run.get("samples", 3)
     if not isinstance(samples, int) or isinstance(samples, bool) or samples < 1:
         raise ConfigError("[run] samples must be a whole number, 1 or more")

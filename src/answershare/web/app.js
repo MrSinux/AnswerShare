@@ -357,10 +357,13 @@
     $("hero-label").textContent = e === "all"
       ? `of AI answers name ${BRAND}`
       : `of ${engineName(e)}'s answers name ${BRAND}`;
-    $("hero-note").textContent = `95% range ${pct(m.mention.lo)} to ${pct(m.mention.hi)}, over the ${m.questions} of ${P.questions.length} questions that don't already name ${BRAND}.`;
+    $("hero-note").textContent = `95% range ${pct(m.mention.lo)} to ${pct(m.mention.hi)}, over the ${m.questions} of ${m.asked} questions that don't already name ${BRAND}.`;
     const latest = D.runs[D.runs.length - 1];
     if (missingText(latest)) {
-      $("hero-note").textContent += ` This run isn't complete: ${missingText(latest)}. An engine that answered less counts for less in "All engines".`;
+      $("hero-note").textContent += ` This run isn't complete: ${missingText(latest)}.${D.engines.length > 1 ? ' An engine that answered less counts for less in "All engines".' : ""}`;
+    }
+    if (latest.questions < P.questions.length) {
+      $("hero-note").textContent += ` This run asked ${latest.questions} of the ${P.questions.length} questions in the project file, so its numbers rest on those alone.`;
     }
     const v = $("hero-verdict");
     v.textContent = "";
@@ -382,6 +385,7 @@
     const rivals = RIVALS.map((r) => [r, D.metrics[e][r]]).sort((a, b) => b[1].mention.rate - a[1].mention.rate);
     const bl = $("bottom-line");
     bl.textContent = "";
+    $("rival-head").hidden = !rivals.length;
     if (rivals.length && rivals[0][1].mention.rate === 0) {
       bl.append(el("p", { class: "bottom-line", text: "None of your tracked rivals is named in these answers either." }));
     } else if (rivals.length) {
@@ -450,7 +454,7 @@
     legend.append(
       el("span", {}, el("span", { class: "key-line", style: "background:var(--you)" }), BRAND),
       el("span", {}, el("span", { class: "key-band" }), "95% range"),
-      el("span", {}, el("span", { class: "key-line", style: "background:var(--rival)" }), `Rivals (${RIVALS.join(", ")})`));
+      ...(RIVALS.length ? [el("span", {}, el("span", { class: "key-line", style: "background:var(--rival)" }), `Rivals (${RIVALS.join(", ")})`)] : []));
     const skipped = e === "all" ? (D.history_skipped || []) : [];
     if (skipped.length) {
       // Runs that didn't use every engine of the latest run would mix engines on this line.
@@ -459,6 +463,10 @@
     const short = D.runs.filter((r) => runs.includes(r.id) && missingText(r));
     if (short.length) {
       legend.append(el("span", { text: `Not complete: ${short.map((r) => `${fmtDate(r.date)} (${missingText(r)})`).join(", ")}.` }));
+    }
+    const fewer = D.runs.filter((r) => runs.includes(r.id) && r.questions < P.questions.length);
+    if (fewer.length) {
+      legend.append(el("span", { text: `Asked fewer questions: ${fewer.map((r) => `${fmtDate(r.date)} (${r.questions} of ${P.questions.length})`).join(", ")}.` }));
     }
     const target = $("trend");
     target.textContent = "";
@@ -812,7 +820,7 @@
   if (!D || D.empty) {
     $("app").textContent = "";
     $("app").append(el("section", { class: "intro" }, el("h1", { text: "No runs yet" }),
-      el("p", { class: "desc", text: "Run `answershare run`, then build the dashboard again." })));
+      el("p", { class: "desc", text: "Ask the questions with `uv run answershare run`, then build the dashboard again. If you use a project file of your own with -p, add it to both." })));
     return;
   }
   renderIntro();

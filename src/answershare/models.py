@@ -81,5 +81,5 @@ class Run:
     engines: tuple[str, ...]
     samples: int
     label: str = ""
-    questions: tuple[str, ...] | None = None
-    """Ids of the questions the run was limited to with --questions; None means all of them."""
+    questions: tuple[str, ...] = ()
+    """Ids of the questions the run asked, or set out to ask."""

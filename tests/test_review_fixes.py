@@ -109,8 +109,8 @@ def test_a_run_with_fewer_engines_is_compared_like_for_like(project_file):
     assert not together["real"]
     memo = build_memo(report)
     assert "less often" not in memo and "50%" not in memo  # not "fell from 50% to 10%"
-    lines = [ln for ln in memo.splitlines() if "names Bolt: 90% to 90%" in ln]
-    assert len(lines) == 1 and "Claude together" not in memo  # one line for Claude, not a second "all" one
+    assert "Claude together" not in memo  # one line for Claude, not a second "all" one
+    assert "90% to 90%" not in memo and "Nothing moved beyond the noise." in memo  # that isn't a move
     # The all-engines line means the latest run's engines: both runs have a Claude-only point.
     assert [h["mention"]["rate"] for h in report["history"]["all"]["Acme"]] == [0.1, 0.1]
     assert report["history_skipped"] == []
@@ -247,7 +247,7 @@ def test_a_database_from_before_runs_remembered_their_questions_still_opens(tmp_
     db.commit()
     db.close()
     with Store(path) as store:
-        assert store.run(1).questions is None  # NULL means every question
+        assert store.run(1).questions == ()  # NULL is read as the questions with stored answers
         assert store.run(store.new_run(("claude",), 3, questions=("q0",))).questions == ("q0",)
 
 

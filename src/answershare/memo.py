@@ -53,13 +53,35 @@ def answers(n: int) -> str:
     return f"{n} answer" + ("" if n == 1 else "s")
 
 
-def short_run(run: dict) -> str:
-    """Which engines answered less than they were asked, and what that does to the totals."""
+def times(n: int, word: str = "try", words: str = "tries") -> str:
+    return f"{n} {word if n == 1 else words}"
+
+
+def run_day(run: dict, latest: dict) -> str:
+    """The date of an earlier run, with its label or number when the latest is from the same day."""
+    if run["date"] != latest["date"]:
+        return run["date"]
+    return f"{run['date']} ({run.get('label') or 'run ' + str(run['id'])})"
+
+
+def part_run(run: dict, in_file: int) -> str:
+    """Says so when a run asked only some of the questions in the project file."""
+    if run.get("questions", in_file) >= in_file:
+        return ""
+    return (f"This run asked {run['questions']} of the {in_file} questions in the project file, so its "
+            "numbers rest on those alone.")
+
+
+def short_run(run: dict, command: str = "") -> str:
+    """Which engines answered less than they were asked, what that does to the totals, and how to
+    fill it in. The memo and dashboard get passed around, so they don't hold the project's path."""
     said = " and ".join(f"{engine_name(e)} answered {k} of {n} tries"
                         for e, (k, n) in run["missing"].items())
     pooled = (" An engine that answered less counts for less in the figures for all engines together."
               if len(run["engines"]) > 1 or len(run["missing"]) > 1 else "")
-    return f"This run isn't complete: {said}.{pooled} To ask the rest, use --resume {run['id']}."
+    rest = (f"To ask only the rest, run: {command}" if command
+            else "`uv run answershare report` prints the command that asks the rest.")
+    return f"This run isn't complete: {said}.{pooled} {rest}"
 
 
 def _top_rival(metrics: dict, rivals: list[str]) -> tuple[str, dict] | None:
@@ -84,7 +106,7 @@ def _direction(change: dict | None) -> str:
 def build_memo(report: dict, max_actions: int = 6) -> str:
     p = report["project"]
     if report.get("empty") or not report.get("runs"):
-        return f"# AnswerShare memo: {p['name']}\n\nNo runs yet. Run `answershare run` first.\n"
+        return f"# AnswerShare memo: {p['name']}\n\nNo runs yet. Run `uv run answershare run` first.\n"
     tries = report["runs"][-1].get("samples") or p["samples"]  # this run's, not the file's
     brand = p["brand"]["name"]
     rivals = [r["name"] for r in p["rivals"]]
@@ -128,7 +150,7 @@ def build_memo(report: dict, max_actions: int = 6) -> str:
         word = "more" if move == "up" else "less"
         who = f"{engine_list(partial(ch))}'s answers" if partial(ch) else "AI answers"
         bottom = (f"{who} name {brand} {word} often: {pct(ch['before'])} of answers on "
-                  f"{since['date']}, {pct(ch['after'])} now. That's bigger than the noise.")
+                  f"{run_day(since, latest)}, {pct(ch['after'])} now. That's bigger than the noise.")
         if partial(ch):
             bottom += (f" (Only {engine_list(partial(ch))} can be compared with that run; across "
                        f"this run's engines {brand} is named in {pm(allm['mention'])}.)")
@@ -147,7 +169,8 @@ def build_memo(report: dict, max_actions: int = 6) -> str:
         verb = "cited" if move == c_move else "cite its site"
         only = f" ({engine_list(partial(c_ch))} only, the rest can't be compared)" if partial(c_ch) else ""
         bottom += (f" {lead} {verb} {word} often: {pct(c_ch['before'])} of answers on "
-                   f"{c_since['date']}, {pct(c_ch['after'])} now{only}, which is bigger than the noise.")
+                   f"{run_day(c_since, latest)}, {pct(c_ch['after'])} now{only}, which is bigger than the "
+                   "noise.")
     label = f" ({latest['label']})" if latest.get("label") else ""
     lines += [f"# AnswerShare memo: {p['name']}", "",
               f"Run of {latest['date']}{label} · {answers(latest['answers'])} · "
@@ -155,6 +178,8 @@ def build_memo(report: dict, max_actions: int = 6) -> str:
               f"**Bottom line:** {bottom}", ""]
     if latest.get("missing"):
         lines += [short_run(latest), ""]
+    if part_run(latest, len(questions)):
+        lines += [part_run(latest, len(questions)), ""]
 
     # Where you stand -----------------------------------------------------
     lines += ["## Where you stand", "",
@@ -166,8 +191,8 @@ def build_memo(report: dict, max_actions: int = 6) -> str:
         rival_cell = f"{r[0]} {pm(r[1]['mention'])}" if _named(r) else ("none named" if r else "n/a")
         lines.append(f"| {engine_name(e)} | {pm(m[brand]['mention'])} | {rival_cell} | "
                      f"{pm(m[brand]['citation'])} |")
-    fair = metrics["all"][brand]["questions"]
-    lines += ["", f"Counted over the {fair} of {len(questions)} questions that don't name "
+    fair, asked = metrics["all"][brand]["questions"], metrics["all"][brand]["asked"]
+    lines += ["", f"Counted over the {fair} of {asked} questions that don't name "
               f"{brand}. Ranges are 95%.", ""]
 
     # What changed --------------------------------------------------------
@@ -194,8 +219,11 @@ def build_memo(report: dict, max_actions: int = 6) -> str:
                     if not c["real"] and c.get("clear_of_zero"):
                         text += (". Its range leaves out zero, but it doesn't pass the check across "
                                  "its group of comparisons")
-                    (real if c["real"] else noise).append((abs(c["diff"]), text))
-        out = [f"**Since {since['date']}**", ""]
+                    if c["real"]:
+                        real.append((abs(c["diff"]), text))
+                    elif pct(c["before"]) != pct(c["after"]):
+                        noise.append((abs(c["diff"]), text))
+        out = [f"**Since {run_day(since, latest)}**", ""]
         out += [f"- **Real:** {t}." for _, t in sorted(real, reverse=True)[:5]]
         if not real:
             out.append("- Nothing moved beyond the noise.")
@@ -246,7 +274,7 @@ def build_memo(report: dict, max_actions: int = 6) -> str:
     for _, n, row, named in sorted(gaps, key=lambda g: -g[0])[:2]:
         kind = INTENT_NAMES.get(row["intent"], row["intent"])
         why = (f"AI named {', '.join(named)} for this {kind} question and never {brand}." if named
-               else f"No engine named {brand} for this {kind} question in {n} tries.")
+               else f"No engine named {brand} for this {kind} question in {times(n)}.")
         actions.append(
             f"**Answer \"{row['text']}\" on your site.** {why} "
             f"A clear page that answers it directly gives engines something to cite."
@@ -268,7 +296,7 @@ def build_memo(report: dict, max_actions: int = 6) -> str:
         more = (f" The same goes for {rest} other {'question' if rest == 1 else 'questions'} "
                 f"about {brand}.") if rest else ""
         actions.append(
-            f"**Get {site} cited when people ask about {brand}.** In {n} tries at \"{row['text']}\", "
+            f"**Get {site} cited when people ask about {brand}.** In {times(n)} at \"{row['text']}\", "
             f"{who} never listed {site} as a source.{more} A page on {site} that answers this "
             f"plainly, and that search engines have indexed, gives them your own words to cite."
         )
@@ -283,7 +311,7 @@ def build_memo(report: dict, max_actions: int = 6) -> str:
     for _, row, e, c in sorted(close, key=lambda x: -x[0])[:1]:
         actions.append(
             f"**Make \"{row['text']}\" a sure thing.** {engine_name(e)} names {brand} in "
-            f"{c['k']} of {c['n']} tries. You're close; strengthen the page it should cite."
+            f"{c['k']} of {times(c['n'])}. You're close; strengthen the page it should cite."
         )
 
     misses = report.get("near_misses") or []
@@ -292,12 +320,14 @@ def build_memo(report: dict, max_actions: int = 6) -> str:
         groups = Counter((m["engine"], m["question"], m["urls"][0] if m["urls"] else "") for m in misses)
         (e, qid, url), n = groups.most_common(1)[0]
         q = questions.get(qid, {}).get("text", qid)
+        tried = next((r["engines"][e]["n"] for r in report["matrix"]
+                      if r["id"] == qid and e in r["engines"]), tries)
         more = len(misses) - n
         extra = (f" {brand}'s pages came up and weren't cited {more} more "
                  f"{'time' if more == 1 else 'times'} in this run.") if more else ""
         actions.append(
             f"**{url or f'A {brand} page'} came up in {engine_name(e)}'s search but wasn't cited** for "
-            f"\"{q}\" in {n} of {tries} tries. Make its title and first lines answer that question.{extra}"
+            f"\"{q}\" in {n} of {times(tried)}. Make its title and first lines answer that question.{extra}"
         )
 
     lines += ["## Do this Monday", ""]
@@ -420,6 +450,10 @@ def firstparty_verdicts(report: dict) -> list[dict]:
         gap = _export_gap(s)
         if stale:
             code, verdict = "stale", stale
+        elif s["engine_hint"] and s["engine_hint"] not in report["engines"]:
+            code = "unknown"
+            verdict = (f"This lines up with {engine_name(s['engine_hint'])}, which gave no answers in the "
+                       "latest run, so it isn't set against the probes.")
         elif gap is not None and not SNAPSHOT_GAP[0] <= gap <= SNAPSHOT_GAP[1]:
             code = "unknown"
             verdict = (f"The export before is {gap} {'day' if gap == 1 else 'days'} older, not about four "

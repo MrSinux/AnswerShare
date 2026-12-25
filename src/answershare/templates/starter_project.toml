@@ -5,12 +5,12 @@
 # `run` won't start while the example text below ("My Brand", "Rival One", "...") is still here.
 
 [project]
-name = "My brand"
-description = ""
+name = "My brand"               # the heading of the dashboard and memo
+description = ""                # one line under that heading, or leave it empty
 data_dir = "answershare-data"   # where answers are stored, next to this file; keep it out of git
 
 [brand]
-name = "My Brand"
+name = "My Brand"               # the name to look for in answers, as people write it
 aliases = ["MyBrand"]           # other spellings that count as naming you
 domains = ["mybrand.example"]   # your sites; subdomains count too
 

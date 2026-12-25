@@ -1,5 +1,6 @@
 """What a first-time visitor and an independent fact-check tripped over before the release."""
 
+import io
 import json
 
 import pytest
@@ -106,7 +107,7 @@ def test_every_command_before_init_points_to_init(tmp_path, monkeypatch, capsys)
     monkeypatch.chdir(tmp_path)
     for command in ("check", "run", "report", "memo", "site"):
         assert main([command]) == 2
-        assert "To make one, run: uv run answershare init" in capsys.readouterr().err
+        assert "To make this one, run: uv run answershare init\n" in capsys.readouterr().err
 
 
 def test_init_check_and_run_stop_on_the_starter_text(tmp_path, monkeypatch, capsys):
@@ -280,3 +281,156 @@ def test_the_snapshot_closest_to_four_weeks_back_is_used(tmp_path):
                                     encoding="utf-8")
     s = load_series(FirstPartySeries("G", "g.csv", "Day", "N", kind="snapshot"), tmp_path)
     assert s.previous_through == "2026-11-16"
+
+
+# --- a second fresh pair of eyes: questions added later, part runs, a second brand ----------------
+
+
+THIRD = '[[questions]]\nid = "fast"\ntext = "Which tool is fastest?"\n'
+
+
+def report_of(path):
+    project = load_project(path)
+    with Store(project.db_path) as store:
+        return build_report(project, store)
+
+
+def test_a_question_added_later_leaves_earlier_runs_complete(project_file, monkeypatch, capsys):
+    use(monkeypatch, FakeEngine(), FakeEngine())
+    assert main(["run", "-y", "-p", str(project_file)]) == 0
+    project_file.write_text(PROJECT + THIRD, encoding="utf-8")
+    capsys.readouterr()
+    assert main(["report", "-p", str(project_file)]) == 0
+    out = capsys.readouterr().out
+    assert "isn't complete" not in out
+    assert "This run asked 2 of the 3 questions in the project file" in out
+    assert main(["run", "-y", "-p", str(project_file), "--resume", "1"]) == 0
+    assert "already has every answer" in capsys.readouterr().out  # the new question isn't put into it
+    assert main(["run", "-y", "-p", str(project_file)]) == 0
+    runs = report_of(project_file)["runs"]
+    assert [(r["questions"], r["missing"]) for r in runs] == [(2, {}), (3, {})]
+
+
+def test_only_the_questions_asked_are_counted(project_file, monkeypatch):
+    use(monkeypatch, FakeEngine())
+    assert main(["run", "-y", "-p", str(project_file), "--questions", "best"]) == 0
+    report = report_of(project_file)
+    acme = report["metrics"]["all"]["Acme"]
+    assert (acme["questions"], acme["asked"]) == (1, 1)
+    memo = build_memo(report)
+    assert "Counted over the 1 of 1 questions that don't name Acme" in memo
+    assert "This run asked 1 of the 2 questions in the project file, so its numbers rest on those" in memo
+
+
+def test_the_resume_hint_names_the_right_project(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "brands" / "acme").mkdir(parents=True)
+    (tmp_path / "brands" / "acme" / "answershare.toml").write_text(PROJECT, encoding="utf-8")
+    use(monkeypatch, FakeEngine(allowance=3))
+    assert main(["run", "-y", "-p", "brands/acme/answershare.toml"]) == 0
+    capsys.readouterr()
+    assert main(["report", "-p", "brands/acme/answershare.toml"]) == 0
+    assert ('To ask only the rest, run: uv run answershare run -p "brands/acme/answershare.toml" --resume 1'
+            in capsys.readouterr().out)
+    # The memo and dashboard may be shared, so they carry no path and no half of a command.
+    memo = build_memo(report_of("brands/acme/answershare.toml"))
+    assert "`uv run answershare report` prints the command that asks the rest." in memo
+    assert "--resume" not in memo and "brands/acme" not in memo
+
+
+def test_the_hint_for_a_missing_file_makes_that_file(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    assert main(["check", "-p", "brands/nope/answershare.toml"]) == 2
+    assert 'run: uv run answershare init -p "brands/nope/answershare.toml"' in capsys.readouterr().err
+
+
+def test_a_hinted_engine_that_was_not_asked_gives_no_verdict():
+    series = {"name": "Google AI impressions", "kind": "daily", "error": None, "engine_hint": "gemini",
+              "last": 100, "previous": 101, "change": -0.01, "through": "2026-12-14", "points": [],
+              "previous_through": "2026-11-16"}
+    flat = {"real": False, "diff": 0.0}
+    report = {"project": {"brand": {"name": "Acme"}}, "engines": ["claude"], "baseline_run": 1,
+              "runs": [{"date": "2026-11-16"}, {"date": "2026-12-14"}], "firstparty": [series],
+              "changes_baseline": {"all": {"Acme": {"mention": flat, "citation": flat}}}}
+    [found] = firstparty_verdicts(report)
+    assert found["code"] == "unknown"
+    assert "Gemini, which gave no answers in the latest run" in found["verdict"]
+
+
+@pytest.mark.parametrize("old, new, says", [
+    ('name = "Bolt"', 'name = "Bolt', "A closing quote is probably missing there"),
+    ('id = "best"', 'id = "best', "A closing quote is probably missing there"),
+    ('[[questions]]\nid = "cheap"', '[questions]\nid = "cheap"', "double brackets, like [[questions]]"),
+    ('engines = ["claude"]', "engines = []", "[run] engines is empty. Name at least one of: gemini, claude"),
+])
+def test_common_slips_get_the_right_advice(project_file, old, new, says):
+    project_file.write_text(PROJECT.replace(old, new), encoding="utf-8")
+    with pytest.raises(ConfigError) as e:
+        load_project(project_file)
+    assert says in str(e.value) and "backslash" not in str(e.value)
+
+
+def test_naming_no_engine_or_no_question_is_refused(project_file, capsys):
+    assert main(["run", "-p", str(project_file), "--engines", ","]) == 2
+    assert "--engines names no engine" in capsys.readouterr().err
+    assert main(["run", "-p", str(project_file), "--questions", ","]) == 2
+    assert "--questions names no question" in capsys.readouterr().err
+
+
+def test_a_label_given_while_resuming_is_kept(project_file, monkeypatch):
+    use(monkeypatch, FakeEngine(allowance=1), FakeEngine())
+    assert main(["run", "-y", "-p", str(project_file)]) == 0
+    assert main(["run", "-y", "-p", str(project_file), "--resume", "1", "--label", "second go"]) == 0
+    assert report_of(project_file)["runs"][0]["label"] == "second go"
+
+
+def test_two_runs_on_one_day_are_told_apart(project_file, monkeypatch):
+    use(monkeypatch, FakeEngine(), FakeEngine())
+    for _ in range(2):
+        assert main(["run", "-y", "-p", str(project_file), "--samples", "1"]) == 0
+    memo = build_memo(report_of(project_file))
+    assert "(run 1)**" in memo and "1 tries" not in memo
+
+
+SPEC = {"name": "Bing", "file": "bing.csv", "date_column": "Date", "value_column": "Citations"}
+
+
+@pytest.mark.parametrize("days, through", [
+    (("12/1/2026 12:00:00 AM", "12/13/2026 12:00:00 AM"), "2026-12-13"),
+    (("01.12.2026", "13.12.2026"), "2026-12-13"),
+    (("01-Dec-2026", "13-Dec-2026"), "2026-12-13"),
+])
+def test_more_date_layouts_are_read(tmp_path, days, through):
+    rows = "".join(f"{d},4\n" for d in days)
+    (tmp_path / "bing.csv").write_text(f"Date,Citations\n{rows}", encoding="utf-8")
+    found = load_series(FirstPartySeries(**SPEC), tmp_path)
+    assert (found.error, found.through, found.note) == (None, through, "")
+
+
+def test_dates_that_read_both_ways_are_pointed_out(tmp_path):
+    (tmp_path / "bing.csv").write_text("Date,Citations\n11/09/2026,4\n12/07/2026,5\n", encoding="utf-8")
+    found = load_series(FirstPartySeries(**SPEC, kind="snapshot"), tmp_path)
+    assert found.through == "2026-09-11"
+    assert "read day first, so the last is 11 Sep 2026" in found.note
+
+
+@pytest.mark.parametrize("change, says", [
+    ({"date_column": "Day"}, "bing.csv has no column Day. Its columns: Date, Site, Citations"),
+    ({"where": (("Sites", "a"),)}, "bing.csv has no column Sites. Its columns: Date, Site, Citations"),
+    ({"where": (("Site", "b"),)}, 'no row in bing.csv has Site = "b"'),
+    ({"value_column": "Site"}, 'no numbers in the column Site of bing.csv (for example "a")'),
+])
+def test_a_file_that_cannot_be_used_says_why(tmp_path, change, says):
+    (tmp_path / "bing.csv").write_text("Date,Site,Citations\n2026-12-13,a,4\n", encoding="utf-8")
+    assert load_series(FirstPartySeries(**{**SPEC, **change}), tmp_path).error == says
+
+
+def test_signs_a_windows_pipe_would_garble_are_written_plainly(project_file, monkeypatch, capsys):
+    use(monkeypatch, FakeEngine())
+    assert main(["run", "-y", "-p", str(project_file)]) == 0
+    capsys.readouterr()
+    monkeypatch.setattr(cli.sys, "stdout", io.TextIOWrapper(io.BytesIO(), encoding="cp1252"))
+    assert main(["memo", "-p", str(project_file)]) == 0
+    cli.sys.stdout.flush()
+    raw = cli.sys.stdout.buffer.getvalue()
+    assert raw.isascii() and b"answers - Claude" in raw

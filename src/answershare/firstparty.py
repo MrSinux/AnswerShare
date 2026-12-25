@@ -17,6 +17,7 @@ import csv
 import glob
 import math
 import os
+import re
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -42,6 +43,7 @@ class SeriesResult:
     previous: float | None
     error: str | None = None
     previous_through: str | None = None  # last day of the period "previous" covers
+    note: str = ""  # something `check` should point out about a file it could read
 
     @property
     def change(self) -> float | None:
@@ -67,13 +69,17 @@ class SeriesResult:
 
 # Date layouts seen in analytics exports, tried in this order. Day-first comes before
 # month-first, so a file whose dates read both ways (every day 12 or less) is read day-first.
-DATE_FORMATS = ("%Y-%m-%d", "%Y%m%d", "%Y/%m/%d", "%d/%m/%Y", "%m/%d/%Y", "%d-%m-%Y",
-                "%d %b %Y", "%b %d, %Y", "%d %B %Y", "%B %d, %Y")
+DATE_FORMATS = ("%Y-%m-%d", "%Y%m%d", "%Y/%m/%d", "%d/%m/%Y", "%m/%d/%Y", "%d-%m-%Y", "%d.%m.%Y",
+                "%d %b %Y", "%d-%b-%Y", "%b %d, %Y", "%d %B %Y", "%B %d, %Y")
+DATE_EXAMPLES = "2026-12-13, 20261213, 13/12/2026, 12/13/2026, 13.12.2026, 13 Dec 2026 or Dec 13, 2026"
 
 
 def _date_text(s: str) -> str:
+    """The date without a time after it, as in 2026-12-13T09:00:00Z or 12/13/2026 12:00:00 AM."""
     s = (s or "").strip()
-    return s[:10] if len(s) > 10 and s[4:5] == "-" else s  # drop a time after an ISO date
+    if len(s) > 10 and s[4:5] == "-":
+        return s[:10]
+    return re.sub(r"\s+\d{1,2}:\d{2}.*$", "", s)
 
 
 def _parse_date(s: str, fmt: str = "%Y-%m-%d") -> date | None:
@@ -157,16 +163,23 @@ def load_series(spec: FirstPartySeries, root: Path) -> SeriesResult:
     # Some exports (GA4) start with comment lines; skip them and blank lines.
     lines = [ln for ln in text.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
     reader = _reader(lines, {spec.date_column, spec.value_column})
-    missing = {spec.date_column, spec.value_column} - set(reader.fieldnames or [])
+    columns = [c for c in reader.fieldnames or [] if c]
+    missing = {spec.date_column, spec.value_column, *(k for k, _ in spec.where)} - set(columns)
     if missing:
-        empty.error = f"{Path(path).name} has no column {', '.join(sorted(missing))}"
+        empty.error = (f"{Path(path).name} has no column {', '.join(sorted(missing))}. "
+                       f"Its columns: {', '.join(columns)}")
         return empty
     kept = [r for r in reader if all((r.get(k) or "").strip() == v for k, v in spec.where)
             and not _is_summary(r.get(spec.date_column))]
+    if spec.where and not kept:
+        empty.error = (f"no row in {Path(path).name} has "
+                       + " and ".join(f'{k} = "{v}"' for k, v in spec.where))
+        return empty
     fmt, unreadable = _date_format([r.get(spec.date_column) or "" for r in kept])
     if unreadable:
         empty.error = (f"{len(unreadable)} of {len(kept)} dates in {Path(path).name} aren't in one "
-                       f"layout AnswerShare can read (for example \"{unreadable[0]}\")")
+                       f"layout AnswerShare can read (for example \"{unreadable[0]}\"). It reads "
+                       f"{DATE_EXAMPLES}")
         return empty
     for row in kept:
         d = _parse_date(row.get(spec.date_column) or "", fmt) if fmt else None
@@ -175,8 +188,18 @@ def load_series(spec: FirstPartySeries, root: Path) -> SeriesResult:
             continue
         rows[d] = rows.get(d, 0.0) + v if spec.kind == "daily" else v
     if not rows:
-        empty.error = "no usable rows"
+        sample = next((v for r in kept if (v := (r.get(spec.value_column) or "").strip())), "")
+        empty.error = (f"no numbers in the column {spec.value_column} of {Path(path).name}"
+                       + (f' (for example "{sample}")' if sample else ""))
         return empty
+    note = ""
+    if fmt == "%d/%m/%Y":
+        texts = [r.get(spec.date_column) or "" for r in kept if (r.get(spec.date_column) or "").strip()]
+        swapped = [_parse_date(t, "%m/%d/%Y") for t in texts]
+        if None not in swapped and swapped != [_parse_date(t, fmt) for t in texts]:
+            d = max(rows)
+            note = (f"Its dates could be day first or month first; they were read day first, so the last "
+                    f"is {d.day} {d:%b %Y}. If that's wrong, write them like {d:%Y}-12-31.")
 
     days = sorted(rows)
     through = days[-1]
@@ -219,6 +242,7 @@ def load_series(spec: FirstPartySeries, root: Path) -> SeriesResult:
         last=last,
         previous=previous,
         previous_through=previous_through,
+        note=note,
     )
 
 

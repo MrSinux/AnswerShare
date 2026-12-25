@@ -77,8 +77,8 @@ class Store:
                 self.db.close()
             raise StoreError(f"Can't open the saved answers in {self.path}: {e}. If the file is damaged, "
                              "move it away and a new one is made at the next run.") from None
-        # Databases made before runs remembered their --questions get the column added.
-        # NULL there means the run asked every question.
+        # Databases made before runs remembered their questions get the column added. NULL there
+        # is read as the questions the run holds answers to.
         if "questions" not in {r["name"] for r in self.db.execute("PRAGMA table_info(runs)")}:
             self.db.execute("ALTER TABLE runs ADD COLUMN questions TEXT")
             self.db.commit()
@@ -97,7 +97,8 @@ class Store:
         self, engines: tuple[str, ...], samples: int, label: str = "", started_at: str = "",
         questions: tuple[str, ...] | None = None,
     ) -> int:
-        """`questions`: the ids a run is limited to, or None when it asks every question."""
+        """`questions`: the ids the run asks, so a question added to the project file later doesn't
+        make this run look incomplete."""
         cur = self.db.execute(
             "INSERT INTO runs (started_at, engines, samples, label, questions) VALUES (?, ?, ?, ?, ?)",
             (started_at or now_iso(), ",".join(engines), samples, label,
@@ -105,6 +106,10 @@ class Store:
         )
         self.db.commit()
         return int(cur.lastrowid)
+
+    def set_label(self, run_id: int, label: str) -> None:
+        self.db.execute("UPDATE runs SET label = ? WHERE id = ?", (label, run_id))
+        self.db.commit()
 
     def finish_run(self, run_id: int, finished_at: str = "") -> None:
         self.db.execute(
@@ -114,6 +119,9 @@ class Store:
 
     def runs(self) -> list[Run]:
         rows = self.db.execute("SELECT * FROM runs ORDER BY started_at, id").fetchall()
+        asked: dict[int, set[str]] = {}
+        for run_id, question in self.db.execute("SELECT DISTINCT run_id, question_id FROM answers"):
+            asked.setdefault(run_id, set()).add(question)
         return [
             Run(
                 id=r["id"],
@@ -122,7 +130,8 @@ class Store:
                 engines=tuple(e for e in r["engines"].split(",") if e),
                 samples=r["samples"],
                 label=r["label"],
-                questions=tuple(json.loads(r["questions"])) if r["questions"] else None,
+                questions=(tuple(json.loads(r["questions"])) if r["questions"]
+                           else tuple(sorted(asked.get(r["id"], ())))),
             )
             for r in rows
         ]

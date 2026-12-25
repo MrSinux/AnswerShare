@@ -16,7 +16,7 @@ The first release: ask AI assistants the questions your customers ask, three tim
 - A one-page dashboard and a "what to do Monday" memo, both built by rules.
 - A demo with a made-up payroll brand, so you can see all of it without an account or a key.
 
-**Fixed before release, after the first real run, two reviews and a test by someone new to it**
+**Fixed before release, after the first real run, two reviews and two tests by fresh eyes**
 
 - Two runs are now compared on the same questions, engines and number of tries. An engine that stopped part-way used to be able to pass for a change. When one does stop, the report, memo and dashboard now say how much it answered.
 - Noise is no longer called a change. The demo used to report a move by a rival as real, though the simulation never moved it.
@@ -25,9 +25,12 @@ The first release: ask AI assistants the questions your customers ask, three tim
 - A misspelt section or setting in the project file is now named. Most used to be ignored, which could change the numbers or bring back an engine you had left out.
 - A new project starts with Claude alone, so nothing is billed unless you add Gemini yourself.
 - `run` won't ask the starter file's example questions, and `check` also reads your own exports.
-- Every hint is now a command you can paste, with the right project file and run number in it.
+- Every hint in the terminal is now a command you can paste, with the right project file and run number in it.
+- Each run remembers the questions it asked. Adding a question used to make every earlier run look incomplete, and the "counted over" line counted the project file instead of the run.
+- A run of only some questions says so in the report, memo and dashboard.
+- Numbers meant for Gemini alone get no verdict when Gemini wasn't asked. They used to be set against Claude without a word.
 - A run you resume counts only the calls that are left, and `--label` shows next to the run.
 - Your own exports are only compared with the answers when both cover about the same four weeks.
 - The memo no longer says Claude "read" a page that only came up in its search results.
-- Broken project files, unreadable exports, damaged databases and wrong paths now give a clear message instead of a crash.
+- Broken project files, unreadable exports, damaged databases and wrong paths now give a clear message instead of a crash, and more date layouts are read.
 - The dashboard works by keyboard and respects reduced motion.

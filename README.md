@@ -80,7 +80,7 @@ uv run pytest
 
 ## Track your own brand
 
-Run these from the `AnswerShare` folder. Start by making a project file:
+You need [Claude Code](https://code.claude.com/docs) installed and signed in to your Claude plan (`claude auth login`). Run these from the `AnswerShare` folder. Start by making a project file:
 
 ```bash
 uv run answershare init              # writes answershare.toml
@@ -98,9 +98,10 @@ uv run answershare site              # the dashboard: open dashboard/index.html
 
 `check` and `run` stop if the file still holds the starter's example text, and a misspelt setting is named instead of ignored. In the one real run so far, an answer from Claude took about 15 seconds, so ten questions with three tries take seven or eight minutes.
 
-`run` also takes `--engines claude`, `--samples 5` (tries per question), `--questions id1,id2`, `--label "after the pricing page"` (shown next to the run) and `--resume RUN_ID`, which asks only what a stopped run is missing. When a run stops part-way, it prints the exact command. `report --json` prints every number.
+`run` also takes `--engines claude`, `--samples 5` (tries per question), `--questions id1,id2`, `--label "after the pricing page"` (shown next to the run) and `--resume RUN_ID`, which asks only what a stopped run is missing. When a run stops part-way, `run` and `report` print the exact command. `report --json` prints every number.
+A run with `--questions` becomes the latest run like any other, so the headline then rests on those questions alone; the report, memo and dashboard say so.
 
-**More than one brand.** Give each its own file, `uv run answershare init -p brands/acme/answershare.toml`, and add the same `-p` to every other command. Answers and the dashboard are kept next to the project file.
+**More than one brand.** Give each its own file, `uv run answershare init -p brands/acme/answershare.toml`, and add the same `-p` to every other command. Answers and the dashboard are kept next to the project file; the memo goes where `-o` says, so give each brand its own, such as `-o brands/acme/memo.md`.
 **What stays out of git.** Inside this clone, `answershare.toml`, `memo.md`, `answershare-data/`, `dashboard/`, `exports/` and `brands/` are git-ignored. If you keep a project anywhere else, keep them out of git yourself.
 
 ### The engines
@@ -110,8 +111,8 @@ uv run answershare site              # the dashboard: open dashboard/index.html
 | **Gemini** | Google's `google-genai` SDK, model `gemini-3.5-flash-lite`, with the Google Search tool turned on | `uv sync --extra gemini`, an API key from [Google AI Studio](https://aistudio.google.com/apikey) on a project with **billing turned on**, and `"gemini"` added to `engines` in the project file | Billed by Google for [each search the model runs](https://ai.google.dev/gemini-api/docs/google-search), not each question: in December 2026 the first 5,000 a month are free, then $14 per 1,000, plus the model's tokens. Ten questions with three tries are 30 calls, and one call can run several searches |
 | **Claude** | [Claude Code](https://code.claude.com/docs) in headless mode (`claude -p`), model `sonnet`, with only its web search tool, which it uses when it chooses to | Claude Code installed and signed in to your Claude plan (`claude auth login`) | $0 extra; it counts against your plan's usage |
 
-**Gemini key.** Copy `.env.example` to `.env`, put the key there as `GEMINI_API_KEY` and run with `uv run --env-file .env answershare ...` (`.env` is git-ignored). A `GEMINI_API_KEY` or `GOOGLE_API_KEY` already set in your shell works too. On Windows you can store it in Credential Manager instead, so it is never in a file: copy the key, then in PowerShell run `cmdkey /generic:AnswerShare/gemini /user:gemini "/pass:$(Get-Clipboard)"`. The key goes from the clipboard to the store without showing on screen or landing in your shell history.
-**Gemini needs billing.** Google Search on Gemini isn't free on a new key any more. On 19 December 2026 a new key's calls were refused three ways: `gemini-2.5-flash-lite` (whose free tier Google still lists with search) with "no longer available to new users", `gemini-3.5-flash-lite` on the free tier with "You exceeded your current quota", and the same project on prepaid billing with no credits with "Your prepayment credits are depleted". None of the calls gave an answer. A key that already used the older models may still have free search. AnswerShare stops the Gemini engine on each with a plain message (at once for a quota of 0 or a daily quota, otherwise after three waits), so the rest of the run carries on with Claude. If you turn billing on, set a budget alert in Google Cloud. `check` only sees that a key is there; it can't see whether billing is on.
+**Gemini key.** Copy `.env.example` to `.env`, put the key there as `GEMINI_API_KEY` and run with `uv run --env-file .env answershare ...` (`.env` is git-ignored). The commands AnswerShare prints leave `--env-file .env` out, so add it to those too. A `GEMINI_API_KEY` or `GOOGLE_API_KEY` already set in your shell works too. On Windows you can store it in Credential Manager instead, so it is never in a file: copy the key, then in PowerShell run `cmdkey /generic:AnswerShare/gemini /user:gemini "/pass:$(Get-Clipboard)"`. The key goes from the clipboard to the store without showing on screen or landing in your shell history.
+**Gemini needs billing.** Google Search on Gemini isn't free on a new key any more. On 19 December 2026 a new key's calls were refused three ways: `gemini-2.5-flash-lite` (whose free tier Google still lists with search) with "no longer available to new users", `gemini-3.5-flash-lite` on the free tier with "You exceeded your current quota", and the same project on prepaid billing with no credits with "Your prepayment credits are depleted". None of the calls gave an answer. A key that already used the older models may still have free search. AnswerShare stops the Gemini engine on each with a plain message, and Claude carries on if it is in the run. It stops at once for a closed model, a refused payment, a quota of 0 or a used-up daily quota; any other quota refusal gets three waits first. If you turn billing on, set a budget alert in Google Cloud. `check` only sees that a key is there; it can't see whether billing is on.
 
 **Models.** Both can be changed in the project file, under `[engines.gemini]` and `[engines.claude]`, for example when Google retires a model. Google shut down `gemini-2.5-flash` on 1 December 2026 and has closed `gemini-2.5-flash-lite` to new keys, pointing them to `gemini-3.5-flash-lite`, so that is the default.
 
@@ -157,7 +158,7 @@ value_column = "Citations"
 kind = "daily"                   # one row per day, or "snapshot" for rows of 28-day totals
 ```
 
-The first-party part is optional, and `check` tells you whether each file can be read. Any CSV with a date and a number works. Column names differ from tool to tool, so copy them from your own file, and write paths with forward slashes on Windows too.
+The first-party part is optional, and `check` tells you whether each file can be read. Any CSV with a date column and a number column works, if every date in it is written the same way: 2026-12-13, 20261213, 13/12/2026, 12/13/2026, 13.12.2026, 13 Dec 2026 or Dec 13, 2026, with or without a time after it. Dates that could be day first or month first are read day first, and `check` points that out. Column names differ from tool to tool, so copy them from your own file, and write paths with forward slashes on Windows too.
 
 | Your data | Where it comes from |
 | --- | --- |
@@ -165,7 +166,7 @@ The first-party part is optional, and `check` tells you whether each file can be
 | Google AI impressions | [Search Console](https://support.google.com/webmasters/answer/16984139), Generative AI performance report, by day |
 | Visits from AI assistants | Google Analytics 4, Traffic acquisition report, sessions in the "AI Assistant" channel, by day |
 
-If you keep a weekly sheet with one row per export instead, use `kind = "snapshot"`. If that sheet holds several sites or sources, `where = { Site = "ledgerline.example" }` keeps only the rows with that value in that column. `engine_hint = "gemini"` compares a series with that engine alone, which suits Google's own numbers.
+If you keep a weekly sheet with one row per export instead, use `kind = "snapshot"`. If that sheet holds several sites or sources, `where = { Site = "ledgerline.example" }` keeps only the rows with that value in that column. `engine_hint = "gemini"` compares a series with that engine alone, which suits Google's own numbers; while Gemini isn't among the engines you ask, that series gets no verdict.
 
 `answershare init` writes a commented starter file, and [`examples/demo/project.toml`](examples/demo/project.toml) is a full one with twelve questions and three first-party series.
 
@@ -199,7 +200,7 @@ Shortened; the full memo is in [`examples/demo/memo.md`](examples/demo/memo.md).
 | **Named** | Share of answers whose text names the brand or an alias, as a whole word, ignoring case. Link text counts; addresses starting with `http://` or `https://` don't. |
 | **Site cited** | Share of answers whose sources include one of the brand's domains or a subdomain. For Gemini, the sources are the pages in its search grounding; for Claude, the links in its final answer. |
 | **Named first** | Share of answers where the brand is the first tracked brand named. |
-| **Share of voice** | The brand's share of all tracked-brand mentions, on questions that name no tracked brand. The one number shown without a range. |
+| **Share of voice** | The brand's share of all tracked-brand mentions, on questions that name no tracked brand. The one share AnswerShare works out no range for. |
 | **95% range** | The outer edges of a Wilson interval and a bootstrap that resamples whole questions (used once there are five or more questions). The bootstrap has a fixed seed per run, so the same stored run always gives the same range. "48% (±15)" gives half the width of the range, which can sit a little to one side: here it runs from 35% to 65%. When a ± would run below 0% or above 100%, the range itself is written: "13% (0% to 30%)". |
 | **Real change** | The 95% range of the difference leaves out zero (the outer edges of Newcombe's interval and a paired bootstrap over the questions both runs asked, using only the tries both runs made), and the change passes a Benjamini-Hochberg check at 5% within its group: your brand's headline comparisons, or all the breakdowns. |
 | **Near miss** | One of your pages came up in Claude's search results but wasn't cited. Claude sees a result's title and address, not the full page. A hint about which page to look at. |
@@ -234,7 +235,7 @@ src/answershare/
   report.py       scores on read, builds every number the dashboard and memo use
   memo.py         the Monday memo, by rules
   firstparty.py   reads Bing, Search Console and GA4 exports: any CSV with a date and a number
-                  (UTF-8 or UTF-16, comment lines skipped, ISO, day-first or month-first dates)
+                  (UTF-8 or UTF-16, comment lines skipped, the usual date layouts)
   credentials.py  the Gemini key from the environment or Windows Credential Manager
   site.py         writes the dashboard
   demo.py         the fictional demo: simulated engines run through the real pipeline

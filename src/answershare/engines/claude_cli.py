@@ -176,7 +176,8 @@ class ClaudeCodeEngine:
         path = self.binary or find_claude_binary()
         if not path:
             raise EngineUnavailable(
-                "Claude Code wasn't found. Install it, or set ANSWERSHARE_CLAUDE_BIN to claude(.exe)"
+                "Claude Code wasn't found. Install it (https://code.claude.com/docs), or set "
+                "ANSWERSHARE_CLAUDE_BIN to the path of claude(.exe)"
             )
         return path
 

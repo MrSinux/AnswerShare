@@ -9,16 +9,15 @@ from importlib import resources
 from pathlib import Path
 
 from . import __version__
-from .config import ConfigError, load_project
+from .config import DEFAULT_PROJECT, ConfigError, command, load_project
 from .engines import EngineUnavailable, make_engine
 from .firstparty import load_all
-from .memo import build_memo, engine_name, pm, short_run
+from .memo import build_memo, engine_name, part_run, pm, short_run
 from .report import build_report, known_answers
-from .runner import resume_questions
+from .runner import asked_questions
 from .runner import run as run_questions
 from .store import Store, StoreError
 
-DEFAULT_PROJECT = "answershare.toml"
 STARTER = "templates/starter_project.toml"
 
 
@@ -31,9 +30,19 @@ def _project(args):
 
 
 def _command(args, verb: str, rest: str = "") -> str:
-    """A command the reader can paste as it is, pointing at the same project file."""
-    project = "" if args.project == DEFAULT_PROJECT else f' -p "{args.project}"'
-    return f"uv run answershare {verb}{project}{' ' + rest if rest else ''}"
+    return command(args.project, verb, rest)
+
+
+def _plain(text: str) -> str:
+    """Windows pipes and files often get another code page than the reader expects, which turns
+    these two signs into junk. Where the output isn't UTF-8, write them in plain letters."""
+    if "utf" in (sys.stdout.encoding or "").lower():
+        return text
+    return text.replace("\u00b1", "+/-").replace("\u00b7", "-")
+
+
+def _say(text: str = "") -> None:
+    print(_plain(text))
 
 
 def _starter_leftovers(project) -> list[str]:
@@ -98,6 +107,8 @@ def cmd_check(args) -> int:
             print(f"  {s.name}: not readable: {s.error}")
         else:
             print(f"  {s.name}: read {Path(s.file).name}, data to {s.through}")
+            if s.note:
+                print(f"    {s.note}")
     left = _starter_leftovers(project)
     if left:
         ok = False
@@ -119,6 +130,8 @@ def cmd_run(args) -> int:
     done: set = set()
     if args.engines:
         names = tuple(dict.fromkeys(n.strip().lower() for n in args.engines.split(",") if n.strip()))
+        if not names:
+            return _usage_error("--engines names no engine. For example: --engines claude")
     if args.samples is not None and args.samples < 1:
         return _usage_error("--samples must be 1 or more.")
     samples = args.samples or project.samples
@@ -131,6 +144,9 @@ def cmd_run(args) -> int:
             return _usage_error(f"Unknown question id: {', '.join(unknown)}. "
                                 f"The project file has: {', '.join(sorted(known))}")
         questions = tuple(project.question(q) for q in dict.fromkeys(wanted))
+        if not questions:
+            return _usage_error("--questions names no question. The project file has: "
+                                f"{', '.join(sorted(known))}")
     if args.resume is not None:
         # A resumed run keeps the engines and tries it started with, so it fills the same grid.
         with Store(project.db_path) as store:
@@ -150,7 +166,7 @@ def cmd_run(args) -> int:
                                 f"it used {', '.join(original.engines)}.")
         names = names if args.engines else original.engines
         samples = original.samples
-        started_with = resume_questions(project, original)
+        started_with = asked_questions(project, original)
         if not args.questions:
             questions = started_with
         elif [q for q in questions if q not in started_with]:
@@ -191,7 +207,7 @@ def cmd_run(args) -> int:
         before = {r.id for r in store.runs()}
         try:
             run_id = run_questions(project, store, engines, samples=samples, questions=questions,
-                                   label=args.label or "", resume_run_id=args.resume)
+                                   label=args.label or "", resume_run_id=args.resume, log=_say)
         except KeyboardInterrupt:
             started = [r.id for r in store.runs() if r.id not in before]
             run_id = args.resume if args.resume is not None else (started[-1] if started else None)
@@ -210,7 +226,7 @@ def _say_whats_missing(args, project, store, run_id: int) -> int:
     """After a run: if some tries have no answer, how many, and the command that fills them in.
     Returns how many answers the run holds."""
     original = store.run(run_id)
-    wanted = {(q.id, e, s) for q in resume_questions(project, original) for e in original.engines
+    wanted = {(q.id, e, s) for q in asked_questions(project, original) for e in original.engines
               for s in range(1, original.samples + 1)}
     have = len(wanted & store.done_cells(run_id))
     if have < len(wanted):
@@ -249,18 +265,21 @@ def cmd_report(args) -> int:
     brands = [project.brand.name, *[r.name for r in project.rivals]]
     run = report["runs"][-1]
     label = f" ({run['label']})" if run["label"] else ""
-    print(f"{project.name} · run of {run['date']}{label} · {plural(run['answers'], 'answer')}\n")
+    _say(f"{project.name} · run of {run['date']}{label} · {plural(run['answers'], 'answer')}\n")
     width = max(len(b) for b in brands) + 2
     for e in ["all", *report["engines"]]:
         print(f"{engine_name(e)}")
         print(f"  {'brand':{width}} {'named':>17} {'site cited':>17} {'named first':>17}")
         for b in brands:
             m = report["metrics"][e][b]
-            print(f"  {b:{width}} {pm(m['mention']):>17} {pm(m['citation']):>17} "
-                  f"{pm(m['top']):>17}")
+            named, cited, first = (_plain(pm(m[k])) for k in ("mention", "citation", "top"))
+            print(f"  {b:{width}} {named:>17} {cited:>17} {first:>17}")
         print()
     if run["missing"]:
-        print(f"{short_run(run)}\n")
+        resume = _command(args, "run", f"--resume {run['id']}")
+        print(f"{short_run(run, resume)}\n")
+    if part_run(run, len(project.questions)):
+        print(f"{part_run(run, len(project.questions))}\n")
     return 0
 
 
@@ -279,7 +298,7 @@ def cmd_memo(args) -> int:
             return _write_error(args.out, e, "the memo")
         print(f"Wrote {args.out}")
     else:
-        sys.stdout.write(memo)
+        sys.stdout.write(_plain(memo))
     return 0
 
 
