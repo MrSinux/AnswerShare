@@ -1,23 +1,27 @@
-# AnswerShare project file. Fill in your brand, a few rivals and the questions your
-# customers ask. Then run:  answershare check  and  answershare run
+# AnswerShare project file. Put in your brand, a few rivals and the questions your customers
+# ask, then run:
+#   uv run answershare check
+#   uv run answershare run
+# `run` won't start while the example text below ("My Brand", "Rival One", "...") is still here.
 
 [project]
 name = "My brand"
 description = ""
-data_dir = "answershare-data"   # where answers are stored; keep it out of git
+data_dir = "answershare-data"   # where answers are stored, next to this file; keep it out of git
 
 [brand]
 name = "My Brand"
 aliases = ["MyBrand"]           # other spellings that count as naming you
 domains = ["mybrand.example"]   # your sites; subdomains count too
 
+# One [[rivals]] block per rival. Copy the block to add more, or delete it to track none.
 [[rivals]]
 name = "Rival One"
 domains = ["rivalone.example"]
 
 [run]
-engines = ["gemini", "claude"]  # gemini: AI Studio key, billing on; claude: Claude Code on your plan ($0)
-samples = 3                     # ask each question this many times per engine
+engines = ["claude"]            # Claude Code on your plan, $0 extra. Add "gemini" once its key has billing on
+samples = 3                     # tries: how often each question is asked, per engine
 
 [engines.gemini]
 model = "gemini-3.5-flash-lite"
@@ -27,6 +31,7 @@ model = "sonnet"
 max_plan_utilization = 0.8      # stop if your Claude plan usage passes 80%
 
 # Questions that don't name your brand measure whether AI recommends you unprompted.
+# Ten or more make the ranges narrower. Copy the block for each one; every id must be different.
 # intent: category | problem | comparison | brand
 [[questions]]
 id = "best-in-category"
@@ -34,9 +39,12 @@ intent = "category"
 text = "What is the best ... for ...?"
 
 # Optional: numbers you already collect, to check the probes against reality.
+# Take the # off these lines, then `check` tells you whether the file can be read.
 # [[firstparty]]
 # name = "Bing Copilot citations"
-# file = "exports/Bing AI Daily*.csv"   # a glob; the last match by name is used
-# date_column = "Date"
+# file = "exports/bing-ai*.csv"        # next to this file; with a *, the last match by name is used
+# date_column = "Date"                 # the column names in the first line of your file
 # value_column = "Citations"
-# kind = "daily"                       # daily rows, or "snapshot" for 28-day totals
+# kind = "daily"                       # one row per day, or "snapshot" for rows of 28-day totals
+# engine_hint = "gemini"               # optional, for Google's numbers: compare with Gemini alone
+# where = { Source = "ChatGPT" }       # optional: only the rows with this value in this column

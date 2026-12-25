@@ -9,6 +9,8 @@ import math
 from collections import Counter
 from datetime import date
 
+from .firstparty import SNAPSHOT_GAP
+
 STALE_DAYS = 14  # first-party data ending further than this from the latest run isn't compared
 
 ENGINE_NAMES = {"all": "All engines", "gemini": "Gemini", "claude": "Claude"}
@@ -30,8 +32,8 @@ def pct(x: float | None) -> str:
 
 
 def pm(rate: dict) -> str:
-    """A share with half its 95% range, like "48% (±15)". Where that would reach below 0% or
-    above 100% (the range isn't even around the share), the range itself: "13% (0% to 30%)"."""
+    """A share with half the width of its 95% range, like "48% (±15)" for 35% to 65%. Where that
+    would reach below 0% or above 100%, the range itself: "13% (0% to 30%)"."""
     share, half = whole(rate["rate"] * 100), whole((rate["hi"] - rate["lo"]) * 50)
     if share - half < 0 or share + half > 100:
         return f"{share}% ({pct(rate['lo'])} to {pct(rate['hi'])})"
@@ -45,6 +47,19 @@ def engine_list(names: list[str]) -> str:
 def points(x: float) -> str:
     v = x * 100
     return f"{v:+.1f}" if abs(v) < 1 else f"{whole(v):+d}"
+
+
+def answers(n: int) -> str:
+    return f"{n} answer" + ("" if n == 1 else "s")
+
+
+def short_run(run: dict) -> str:
+    """Which engines answered less than they were asked, and what that does to the totals."""
+    said = " and ".join(f"{engine_name(e)} answered {k} of {n} tries"
+                        for e, (k, n) in run["missing"].items())
+    pooled = (" An engine that answered less counts for less in the figures for all engines together."
+              if len(run["engines"]) > 1 or len(run["missing"]) > 1 else "")
+    return f"This run isn't complete: {said}.{pooled} To ask the rest, use --resume {run['id']}."
 
 
 def _top_rival(metrics: dict, rivals: list[str]) -> tuple[str, dict] | None:
@@ -133,10 +148,13 @@ def build_memo(report: dict, max_actions: int = 6) -> str:
         only = f" ({engine_list(partial(c_ch))} only, the rest can't be compared)" if partial(c_ch) else ""
         bottom += (f" {lead} {verb} {word} often: {pct(c_ch['before'])} of answers on "
                    f"{c_since['date']}, {pct(c_ch['after'])} now{only}, which is bigger than the noise.")
+    label = f" ({latest['label']})" if latest.get("label") else ""
     lines += [f"# AnswerShare memo: {p['name']}", "",
-              f"Run of {latest['date']} · {latest['answers']} answers · "
+              f"Run of {latest['date']}{label} · {answers(latest['answers'])} · "
               f"{', '.join(engine_name(e) for e in engines)}", "",
               f"**Bottom line:** {bottom}", ""]
+    if latest.get("missing"):
+        lines += [short_run(latest), ""]
 
     # Where you stand -----------------------------------------------------
     lines += ["## Where you stand", "",
@@ -174,8 +192,8 @@ def build_memo(report: dict, max_actions: int = 6) -> str:
                     text = (f"{who} {verb} {b}: {pct(c['before'])} to {pct(c['after'])} "
                             f"(95% range {points(c['lo'])} to {points(c['hi'])} points)")
                     if not c["real"] and c.get("clear_of_zero"):
-                        text += (". Its range leaves out zero, but it doesn't pass the check that "
-                                 "counts every comparison made")
+                        text += (". Its range leaves out zero, but it doesn't pass the check across "
+                                 "its group of comparisons")
                     (real if c["real"] else noise).append((abs(c["diff"]), text))
         out = [f"**Since {since['date']}**", ""]
         out += [f"- **Real:** {t}." for _, t in sorted(real, reverse=True)[:5]]
@@ -210,7 +228,7 @@ def build_memo(report: dict, max_actions: int = 6) -> str:
         used_q.add(qid)
         q = questions.get(qid, {}).get("text", "")
         actions.append(
-            f"**Get onto {s['domain']}.** AI cited it in {n} answers {why} "
+            f"**Get onto {s['domain']}.** AI cited it in {answers(n)} {why} "
             f"(for example \"{q}\"). Most-cited page: {s['top_url']}"
         )
 
@@ -270,16 +288,16 @@ def build_memo(report: dict, max_actions: int = 6) -> str:
 
     misses = report.get("near_misses") or []
     if misses:
-        # The page an engine read most often without citing it, for one question.
+        # The page that came up most often in an engine's search without being cited, for one question.
         groups = Counter((m["engine"], m["question"], m["urls"][0] if m["urls"] else "") for m in misses)
         (e, qid, url), n = groups.most_common(1)[0]
         q = questions.get(qid, {}).get("text", qid)
         more = len(misses) - n
-        extra = (f" Engines read and skipped {brand}'s pages {more} more "
+        extra = (f" {brand}'s pages came up and weren't cited {more} more "
                  f"{'time' if more == 1 else 'times'} in this run.") if more else ""
         actions.append(
-            f"**{engine_name(e)} read {url or f'a {brand} page'} but didn't cite it** for \"{q}\" "
-            f"in {n} of {tries} tries. Put the direct answer near the top of that page.{extra}"
+            f"**{url or f'A {brand} page'} came up in {engine_name(e)}'s search but wasn't cited** for "
+            f"\"{q}\" in {n} of {tries} tries. Make its title and first lines answer that question.{extra}"
         )
 
     lines += ["## Do this Monday", ""]
@@ -303,17 +321,18 @@ def build_memo(report: dict, max_actions: int = 6) -> str:
             lines.append(f"- **{c['name']}:** {detail}. {c['verdict']}")
         lines.append("")
 
+    made = report.get("comparisons") or {}
+    groups = (f"Your brand's {made['headline']} headline comparisons (all engines together) are checked "
+              f"as one group, and the {made['breakdowns']} breakdowns (each engine, each rival) as "
+              "another. ") if any(made.values()) else ""
     lines += [
         "## How to read this", "",
-        f"Each question was asked {tries} times per engine, because AI answers change "
-        "from one try to the next. \"Named\" means the answer's text names the brand; \"cited\" "
-        "means the engine listed the brand's site as a source. A change is called real only "
+        f"Each question was asked {tries} {'time' if tries == 1 else 'times'} per engine, because AI "
+        "answers change from one try to the next. \"Named\" means the answer's text names the brand; "
+        "\"cited\" means the engine listed the brand's site as a source. A change is called real only "
         "when its 95% range leaves out zero and it passes a Benjamini-Hochberg check, because "
-        "with many comparisons a few ranges leave out zero by luck. Your brand's "
-        f"{(report.get('comparisons') or {}).get('headline', 0)} headline comparisons (all engines "
-        "together) are checked as one group, and the "
-        f"{(report.get('comparisons') or {}).get('breakdowns', 0)} breakdowns (each engine, each "
-        "rival) as another. Counting is done by fixed rules, not by AI.",
+        f"with many comparisons a few ranges leave out zero by luck. {groups}"
+        "Counting is done by fixed rules, not by AI.",
         "",
     ]
     return "\n".join(lines)
@@ -343,6 +362,13 @@ def _stale(s: dict, report: dict) -> str | None:
         return (f"This data ends {-gap} days after the latest run ({run_day}), so it isn't compared "
                 "with the probes. Run the questions again.")
     return None
+
+
+def _export_gap(s: dict) -> int | None:
+    """Days between the two exports compared, for a series of 28-day totals."""
+    if s["kind"] != "snapshot" or not s.get("previous_through"):
+        return None
+    return (date.fromisoformat(s["through"]) - date.fromisoformat(s["previous_through"])).days
 
 
 def _versus(s: dict) -> str:
@@ -391,14 +417,20 @@ def firstparty_verdicts(report: dict) -> list[dict]:
         else:
             own = "flat"
         stale = _stale(s, report)
+        gap = _export_gap(s)
         if stale:
             code, verdict = "stale", stale
+        elif gap is not None and not SNAPSHOT_GAP[0] <= gap <= SNAPSHOT_GAP[1]:
+            code = "unknown"
+            verdict = (f"The export before is {gap} {'day' if gap == 1 else 'days'} older, not about four "
+                       "weeks, so this isn't set against the probes.")
         elif probe == "unknown" or own == "unknown":
             code = "unknown"
             if own == "unknown":
                 verdict = "Not enough of your own data to compare yet."
             elif len(report.get("runs", [])) < 2:
-                verdict = "Compare with the probes after the next run."
+                verdict = ("This can be set against the probes once there is a run 21 to 35 days after "
+                           "this one.")
             elif not report.get("baseline_run"):
                 verdict = ("No run sits about four weeks before the latest one (21 to 35 days back), "
                            "so this isn't set against the probes yet.")

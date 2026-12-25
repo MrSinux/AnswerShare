@@ -23,7 +23,8 @@ from pathlib import Path
 
 from .config import FirstPartySeries, Project
 
-SNAPSHOT_GAP_DAYS = 26
+# "About four weeks" between two exports of 28-day totals, the same window the runs use.
+SNAPSHOT_GAP = (21, 35)
 DELIMITERS = (",", ";", "\t")
 # A summary row some exports add under the daily rows. It is skipped, not read as a day.
 SUMMARY_WORDS = ("total", "totals", "grand total", "sum", "summary")
@@ -199,11 +200,12 @@ def load_series(spec: FirstPartySeries, root: Path) -> SeriesResult:
     else:
         points = [(d.isoformat(), rows[d]) for d in days]
         last = rows[through]
-        # Compare with the export about four weeks earlier, so the window lines up with
-        # the probes' four-week comparison. A few days' slack allows for a late export.
-        # With less history than that, fall back to the export just before.
-        earlier = [d for d in days[:-1] if d <= through - timedelta(days=SNAPSHOT_GAP_DAYS)]
-        prev_day = earlier[-1] if earlier else (days[-2] if len(days) > 1 else None)
+        # Compare with the export closest to four weeks earlier, so the window lines up with
+        # the probes' four-week comparison. With none 21 to 35 days back, the change is shown
+        # against the export just before, and the memo gives no verdict on it.
+        near = [d for d in days[:-1] if SNAPSHOT_GAP[0] <= (through - d).days <= SNAPSHOT_GAP[1]]
+        prev_day = (min(near, key=lambda d: abs((through - d).days - 28)) if near
+                    else days[-2] if len(days) > 1 else None)
         previous = rows[prev_day] if prev_day else None
         previous_through = prev_day.isoformat() if prev_day else None
 

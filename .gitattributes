@@ -1,0 +1,2 @@
+# The same bytes on every system, so rebuilding the demo on Windows shows no changes in git.
+* text=auto eol=lf

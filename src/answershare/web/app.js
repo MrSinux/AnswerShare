@@ -65,6 +65,7 @@
   const BRAND = P.brand.name;
   const RIVALS = P.rivals.map((r) => r.name);
   const runById = Object.fromEntries((D.runs || []).map((r) => [r.id, r]));
+  const runName = (id) => `${fmtDate(runById[id].date)}${runById[id].label ? ` (${runById[id].label})` : ""}`;
   const engines = () => (state.engine === "all" ? D.engines : [state.engine]);
   const answersFor = (q, e) => (D.answers || []).filter((a) => a.question === q && a.engine === e)
     .sort((a, b) => a.sample - b.sample);
@@ -319,17 +320,22 @@
     return ` (${used.map(engineName).join(" and ")} only; the earlier run can't be compared on the rest)`;
   }
 
+  // "Claude answered 2 of 18 tries", for each engine that stopped part-way or had failed calls.
+  function missingText(run) {
+    return Object.entries(run.missing || {}).map(([e, [k, n]]) => `${engineName(e)} answered ${k} of ${n} tries`).join(" and ");
+  }
+
   function renderIntro() {
     const latest = D.runs[D.runs.length - 1];
     $("project-name").textContent = P.name;
     $("project-desc").textContent = P.description || "";
     $("run-line").textContent = latest
-      ? `Latest run ${fmtDate(latest.date)} · ${D.runs.length} ${D.runs.length === 1 ? "run" : "runs"} · ${latest.answers} answers · ${latest.samples ?? P.samples} tries per question`
+      ? `Latest run ${fmtDate(latest.date)}${latest.label ? ` (${latest.label})` : ""} · ${D.runs.length} ${D.runs.length === 1 ? "run" : "runs"} · ${latest.answers} ${latest.answers === 1 ? "answer" : "answers"} · ${latest.samples ?? P.samples} ${(latest.samples ?? P.samples) === 1 ? "try" : "tries"} per question`
       : "No runs yet";
     $("demo-banner").hidden = !D.demo;
     $("generated").textContent = `Built ${D.generated_at.slice(0, 10)} by AnswerShare.`;
     const cmp = D.comparisons;
-    if (cmp && $("real-note")) {
+    if (cmp && cmp.headline + cmp.breakdowns > 0 && $("real-note")) {
       $("real-note").textContent = "A change is called real when its 95% range leaves out zero and it also passes a "
         + `Benjamini-Hochberg check. The brand's headline comparisons (all engines together) are checked as one group of ${cmp.headline}, `
         + `and the breakdowns (each engine, each rival) as another group of ${cmp.breakdowns}.`;
@@ -352,6 +358,10 @@
       ? `of AI answers name ${BRAND}`
       : `of ${engineName(e)}'s answers name ${BRAND}`;
     $("hero-note").textContent = `95% range ${pct(m.mention.lo)} to ${pct(m.mention.hi)}, over the ${m.questions} of ${P.questions.length} questions that don't already name ${BRAND}.`;
+    const latest = D.runs[D.runs.length - 1];
+    if (missingText(latest)) {
+      $("hero-note").textContent += ` This run isn't complete: ${missingText(latest)}. An engine that answered less counts for less in "All engines".`;
+    }
     const v = $("hero-verdict");
     v.textContent = "";
     const ch = changeFor(e);
@@ -365,7 +375,7 @@
         icon = c.diff > 0 ? "↑" : "!";
         text = `Named: ${c.diff > 0 ? "up" : "down"} ${points(c.diff).replace(/^[+−]/, "")} points since ${fmtDate(run.date)} (${pct(c.before)} then). A real change.`;
       } else if (c.clear_of_zero) {
-        text = `Named: ${points(c.diff)} points since ${fmtDate(run.date)}, not beyond the noise once all comparisons are counted`;
+        text = `Named: ${points(c.diff)} points since ${fmtDate(run.date)}, not beyond the noise once its group of comparisons is counted`;
       }
       v.append(el("span", { class: `verdict ${cls}` }, el("span", { class: "ico", "aria-hidden": "true", text: icon }), text + onlyEngines(c)));
     }
@@ -446,13 +456,17 @@
       // Runs that didn't use every engine of the latest run would mix engines on this line.
       legend.append(el("span", { text: `Left out: ${skipped.map((r) => `${fmtDate(r.date)} (${r.engines.map(engineName).join(", ")} only)`).join(", ")}. Pick an engine to see ${skipped.length === 1 ? "it" : "them"}.` }));
     }
+    const short = D.runs.filter((r) => runs.includes(r.id) && missingText(r));
+    if (short.length) {
+      legend.append(el("span", { text: `Not complete: ${short.map((r) => `${fmtDate(r.date)} (${missingText(r)})`).join(", ")}.` }));
+    }
     const target = $("trend");
     target.textContent = "";
     if (state.tables.trend) {
       const head = ["Run", `${BRAND} named`, "95% range", `${BRAND} cited`, ...RIVALS.map((r) => `${r} named`)];
       const rows = runs.map((_, i) => {
         const f = hist[BRAND][i];
-        return [fmtDate(f.date), pct(f.mention.rate), `${pct(f.mention.lo)} to ${pct(f.mention.hi)}`, pct(f.citation.rate),
+        return [runName(runs[i]), pct(f.mention.rate), `${pct(f.mention.lo)} to ${pct(f.mention.hi)}`, pct(f.citation.rate),
           ...RIVALS.map((r) => pct(hist[r] && hist[r][i] ? hist[r][i].mention.rate : null))];
       });
       target.style.display = "block";
@@ -527,8 +541,8 @@
       list = tally((a) => !a.hits[BRAND].mentioned && !namesBrand.get(a.question));
     }
     $("sources-sub").textContent = anyRival
-      ? "Sites the engines cited in answers that named a rival but not you. Getting listed there is the most direct fix."
-      : "No tracked rival was named, so these are the sites cited in answers that didn't name you. Getting listed there is the most direct fix.";
+      ? "Sites the engines cited in answers that named a rival but not you. Getting listed there is worth trying first."
+      : "No tracked rival was named, so these are the sites cited in answers that didn't name you. Getting listed there is worth trying first.";
     const target = $("sources");
     target.textContent = "";
     if (!list.length) {
@@ -543,8 +557,8 @@
       const topUrl = [...c.urls.entries()].sort((a, b) => b[1] - a[1])[0][0];
       wrap.append(el("div", { class: "meter-row" },
         el("div", { class: "m-name", text: domain }),
-        el("div", { class: "m-fig", text: `${c.n} answers` }),
-        el("div", { class: "meter-track", role: "img", "aria-label": `${domain}: cited in ${c.n} answers that ${why}` },
+        el("div", { class: "m-fig", text: `${c.n} ${c.n === 1 ? "answer" : "answers"}` }),
+        el("div", { class: "meter-track", role: "img", "aria-label": `${domain}: cited in ${c.n} ${c.n === 1 ? "answer" : "answers"} that ${why}` },
           el("div", { class: "meter-fill", style: `width:${(100 * c.n) / max}%` })),
         el("div", { class: "m-url", text: topUrl })));
     }

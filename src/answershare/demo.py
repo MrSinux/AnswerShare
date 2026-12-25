@@ -239,6 +239,8 @@ def build_demo(folder: Path, log=print) -> Project:
         if project_file.read_text(encoding="utf-8") != template:
             raise NotADemoFolder(f"{folder} holds a project that isn't the demo, so nothing was "
                                  "changed. Give the demo an empty or new folder.")
+    elif folder.exists() and not folder.is_dir():
+        raise NotADemoFolder(f"{folder} is a file. Give the demo an empty or new folder.")
     elif folder.exists() and any(folder.iterdir()):
         raise NotADemoFolder(f"{folder} isn't empty, so nothing was changed. "
                              "Give the demo an empty or new folder.")

@@ -1,8 +1,9 @@
 """Gemini with Google Search grounding, through the official google-genai SDK.
 
 Google Search grounding needs billing on the key's Google Cloud project: in December 2026 the
-free tier refuses it on the models open to new keys. Google bills the searches (the first
-5,000 a month are free) and the model's tokens. To stay at $0, run with Claude alone.
+free tier refuses it on the models open to new keys. Google bills each search the model runs,
+which can be several per question (the first 5,000 a month are free), and the model's tokens.
+To stay at $0, run with Claude alone.
 """
 
 from __future__ import annotations
@@ -91,7 +92,7 @@ class GeminiEngine:
 
     def check(self) -> str:
         self._get_client()
-        return f"{self.model} with Google Search grounding (key found, no call made)"
+        return f"{self.model} with Google Search grounding (key found; billing isn't checked; no call made)"
 
     def ask(self, question: Question) -> Reply:
         from google.genai import errors, types

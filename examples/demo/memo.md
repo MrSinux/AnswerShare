@@ -1,6 +1,6 @@
 # AnswerShare memo: Ledgerline (demo)
 
-Run of 2026-12-14 · 72 answers · Gemini, Claude
+Run of 2026-12-14 (simulated) · 72 answers · Gemini, Claude
 
 **Bottom line:** AI answers name Ledgerline in 48% (±15) of answers, against 83% (±10) for PayNest, with no change beyond the noise. But they cite its site more often: 2% of answers on 2026-11-16, 25% now, which is bigger than the noise.
 
@@ -19,7 +19,7 @@ Counted over the 10 of 12 questions that don't name Ledgerline. Ranges are 95%.
 **Since 2026-11-16**
 
 - **Real:** Gemini and Claude together cite the site of Ledgerline: 2% to 25% (95% range +10 to +38 points).
-- Biggest move not called real (don't act on it yet): Gemini cites the site of Ledgerline: 3% to 37% (95% range +13 to +53 points). Its range leaves out zero, but it doesn't pass the check that counts every comparison made.
+- Biggest move not called real (don't act on it yet): Gemini cites the site of Ledgerline: 3% to 37% (95% range +13 to +53 points). Its range leaves out zero, but it doesn't pass the check across its group of comparisons.
 
 **Since 2026-12-07**
 
@@ -31,7 +31,7 @@ Counted over the 10 of 12 questions that don't name Ledgerline. Ranges are 95%.
 1. **Get onto smeplaybook.example.** AI cited it in 27 answers that named a rival but not Ledgerline (for example "We run payroll in spreadsheets. What should we move to?"). Most-cited page: https://smeplaybook.example/guides/running-payroll
 2. **Get onto hrtechreview.example.** AI cited it in 26 answers that named a rival but not Ledgerline (for example "What is the cheapest payroll software that handles EPF, SOCSO and EIS automatically?"). Most-cited page: https://hrtechreview.example/best-payroll-software-malaysia
 3. **Make "Which payroll and HR app should a 20-person startup in Kuala Lumpur use?" a sure thing.** Gemini names Ledgerline in 2 of 3 tries. You're close; strengthen the page it should cite.
-4. **Claude read https://ledgerline.example/compare/paynest but didn't cite it** for "What is the best payroll software for a small business in Malaysia?" in 2 of 3 tries. Put the direct answer near the top of that page. Engines read and skipped Ledgerline's pages 8 more times in this run.
+4. **https://ledgerline.example/compare/paynest came up in Claude's search but wasn't cited** for "What is the best payroll software for a small business in Malaysia?" in 2 of 3 tries. Make its title and first lines answer that question. Ledgerline's pages came up and weren't cited 8 more times in this run.
 
 ## Does your own data agree?
 

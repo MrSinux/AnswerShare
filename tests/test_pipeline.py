@@ -26,7 +26,7 @@ def test_demo_end_to_end(tmp_path):
     memo = build_memo(report)
     assert "**Bottom line:**" in memo and "## Do this Monday" in memo
     # A near miss is counted per question, so it can't exceed the tries per question.
-    miss = next(line for line in memo.splitlines() if "but didn't cite it" in line)
+    miss = next(line for line in memo.splitlines() if "search but wasn't cited" in line)
     k, n = re.search(r"in (\d+) of (\d+) tries", miss).groups()
     assert 1 <= int(k) <= int(n) == project.samples
     json.dumps(report)  # the dashboard data must serialise

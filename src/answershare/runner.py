@@ -89,8 +89,9 @@ def run(
                     ),
                     raw=reply.raw,
                 )
-                log(f"  [{n}/{total}] {name} · {q.id} #{sample}: {len(reply.sources)} sources")
+                found = len(reply.sources)
+                log(f"  [{n}/{total}] {name} · {q.id} #{sample}: {found} source{'' if found == 1 else 's'}")
     store.finish_run(run_id, finished_at=clock())
     for name, why in stopped.items():
-        log(f"Note: {name} stopped early ({why}). Resume later with: answershare run --resume {run_id}")
+        log(f"Note: {name} stopped early ({why}).")
     return run_id

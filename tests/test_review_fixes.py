@@ -58,7 +58,7 @@ def add_run(store, day, rates, questions=QUESTION_IDS, samples=5):
 
 def test_memo_and_site_before_the_first_run_say_so(project_file, tmp_path, capsys):
     assert main(["memo", "-p", str(project_file)]) == 1
-    assert "No runs yet. Run `answershare run` first." in capsys.readouterr().out
+    assert f'No runs yet. First run: uv run answershare run -p "{project_file}"' in capsys.readouterr().out
     assert main(["site", "-p", str(project_file), "-o", str(tmp_path / "site")]) == 0
     assert "No runs yet" in capsys.readouterr().out
     data = json.loads((tmp_path / "site" / "data.json").read_text(encoding="utf-8"))
@@ -223,9 +223,11 @@ def test_resume_asks_only_the_questions_the_run_started_with(project_file, monke
     monkeypatch.setattr("time.sleep", lambda _s: None)
     base = ["run", "-p", str(project_file), "--engines", "claude", "--yes"]
     assert main([*base, "--questions", "q0,q1", "--samples", "2"]) == 0
-    assert "answershare run --resume 1" in capsys.readouterr().out
+    assert f'uv run answershare run -p "{project_file}" --resume 1' in capsys.readouterr().out
     assert main([*base, "--resume", "1"]) == 0
-    assert "2 questions x 2 samples" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "2 questions x 2 tries, run 1 resumed" in out
+    assert "Claude: 1 call (" in out  # only what is missing is counted, not all four
     assert sorted(made[1].asked) == ["q1"]  # the one cell the first pass missed, not q2 to q5
     project = load_project(project_file)
     with Store(project.db_path) as store:
@@ -377,7 +379,7 @@ def test_unreadable_sign_in_status_says_the_run_starts_and_the_first_answer_is_c
     monkeypatch.setattr(engine, "_auth_status", lambda _binary: None)
     message = engine.check()
     assert "a run will start, the first answer is checked instead" in message
-    assert "stops there if it used an API key" in message
+    assert "Claude stops there unless it shows a plan sign-in" in message
 
 
 # --- 17. output paths that can't be written -----------------------------------------------------

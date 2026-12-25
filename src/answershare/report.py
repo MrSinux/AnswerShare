@@ -17,6 +17,7 @@ from . import firstparty, stats
 from .config import Project
 from .detect import BrandHit, mention_offsets, score_answer, source_host
 from .models import Answer, Run
+from .runner import resume_questions
 from .store import Store
 
 ALL = "all"
@@ -107,6 +108,14 @@ def known_answers(project: Project, answers: list[Answer]) -> list[Answer]:
     new id leaves its old answers in the database; they are kept there but not counted."""
     known = {q.id for q in project.questions}
     return [a for a in answers if a.question_id in known]
+
+
+def _missing(project: Project, run: Run, answers: list[Answer]) -> dict[str, list[int]]:
+    """{engine: [answers it gave, answers it should have]} for each engine that fell short in a
+    run: it stopped part-way, or some of its calls failed."""
+    due = len(resume_questions(project, run)) * run.samples
+    gave = Counter(a.engine for a in answers)
+    return {e: [gave[e], due] for e in run.engines if gave[e] < due}
 
 
 def _metrics(scored: Scored, project: Project, unprompted: dict, seed: int) -> dict:
@@ -351,6 +360,7 @@ def build_report(project: Project, store: Store, include_answers: bool = True) -
     base["runs"] = [
         {"id": r.id, "date": _date(r.started_at), "label": r.label, "samples": r.samples,
          "engines": scored_runs[r.id].engines(), "answers": len(scored_runs[r.id].answers),
+         "missing": _missing(project, r, kept[r.id]),
          "errors": len(known_answers(project, store.answers(r.id, include_errors=True)))
          - len(scored_runs[r.id].answers)}
         for r in runs

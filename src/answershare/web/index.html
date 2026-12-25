@@ -22,7 +22,7 @@
     </div>
   </header>
   <div class="banner" id="demo-banner" hidden>
-    <div class="wrap"><strong>Demo data.</strong> Fictional brands, simulated answers and made-up site numbers, so the dashboard can be shown in public. Real runs stay on the owner's computer.</div>
+    <div class="wrap"><strong>Demo data.</strong> Invented brands (any likeness to a real company is accidental), simulated answers and made-up site numbers, so the dashboard can be shown in public. Real runs stay on the owner's computer.</div>
   </div>
 
   <main class="wrap" id="app">
@@ -56,7 +56,7 @@
       <div class="card-head">
         <div>
           <h2>Over time</h2>
-          <p class="sub">Share of answers that name each brand, and that cite its site, run by run. The shaded band is the 95% range for your brand: movement inside it is noise.</p>
+          <p class="sub">Share of answers that name each brand, and that cite its site, run by run. The shaded band is the 95% range for your brand: a move inside it can't be told apart from noise.</p>
         </div>
         <button class="table-toggle" type="button" data-table="trend">Table</button>
       </div>
@@ -79,7 +79,7 @@
         <div class="card-head">
           <div>
             <h2>Sources to win</h2>
-            <p class="sub" id="sources-sub">Sites the engines cited in answers that named a rival but not you. Getting listed there is the most direct fix.</p>
+            <p class="sub" id="sources-sub">Sites the engines cited in answers that named a rival but not you. Getting listed there is worth trying first.</p>
           </div>
         </div>
         <div id="sources"></div>
@@ -117,7 +117,7 @@
       <div class="card-head">
         <div>
           <h2>Does your own data agree?</h2>
-          <p class="sub">What actually happened on the site, from tools you already use, compared with what the probes found over the same four weeks.</p>
+          <p class="sub">What actually happened on the site, from tools you already use, compared with what the probes found over about the same four weeks.</p>
         </div>
         <button class="table-toggle" type="button" data-table="firstparty">Table</button>
       </div>
@@ -128,7 +128,7 @@
       <div class="card-head">
         <div>
           <h2>What to do Monday</h2>
-          <p class="sub">Written by fixed rules from the numbers above, so every line traces back to the data.</p>
+          <p class="sub">Written by fixed rules from the numbers above, so every number traces back to a count.</p>
         </div>
       </div>
       <div class="memo" id="memo"></div>
@@ -136,8 +136,8 @@
   </main>
 
   <footer class="wrap">
-    <p>Each question is asked several times per engine, because AI answers change from one try to the next. A brand is only counted on questions that don't already name it. "Named" means the answer's text names the brand; "cited" means the engine listed the brand's site as a source. Ranges are 95%: the wider of a Wilson interval and a bootstrap over questions.</p>
-    <p id="real-note">A change is called real when its 95% range leaves out zero and it also passes a Benjamini-Hochberg check, which counts every comparison made.</p>
+    <p>Each question is asked several times per engine, because AI answers change from one try to the next. A brand is only counted on questions that don't already name it. "Named" means the answer's text names the brand; "cited" means the engine listed the brand's site as a source. Ranges are 95%: the outer edges of a Wilson interval and a bootstrap over questions. The share of all brand mentions is shown without one.</p>
+    <p id="real-note">A change is called real when its 95% range leaves out zero and it also passes a Benjamini-Hochberg check, which allows for how many comparisons are made.</p>
     <p id="generated"></p>
   </footer>
 

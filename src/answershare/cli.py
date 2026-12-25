@@ -11,11 +11,15 @@ from pathlib import Path
 from . import __version__
 from .config import ConfigError, load_project
 from .engines import EngineUnavailable, make_engine
-from .memo import build_memo, engine_name, pm
+from .firstparty import load_all
+from .memo import build_memo, engine_name, pm, short_run
 from .report import build_report, known_answers
-from .store import Store
+from .runner import resume_questions
+from .runner import run as run_questions
+from .store import Store, StoreError
 
 DEFAULT_PROJECT = "answershare.toml"
+STARTER = "templates/starter_project.toml"
 
 
 def plural(n: int, word: str) -> str:
@@ -26,14 +30,45 @@ def _project(args):
     return load_project(args.project)
 
 
+def _command(args, verb: str, rest: str = "") -> str:
+    """A command the reader can paste as it is, pointing at the same project file."""
+    project = "" if args.project == DEFAULT_PROJECT else f' -p "{args.project}"'
+    return f"uv run answershare {verb}{project}{' ' + rest if rest else ''}"
+
+
+def _starter_leftovers(project) -> list[str]:
+    """What still reads the way `answershare init` wrote it. Asking that would waste a run."""
+    with resources.as_file(resources.files("answershare").joinpath(STARTER)) as path:
+        starter = load_project(path)
+    left = [f'the project name "{project.name}"'] if project.name == starter.name else []
+    if project.brand.name == starter.brand.name:
+        left.append(f'the brand name "{project.brand.name}"')
+    left += [f'the alias "{a}"' for a in project.brand.aliases if a in starter.brand.aliases]
+    left += [f"the site {d}" for d in project.brand.domains if d in starter.brand.domains]
+    left += [f'the rival "{r.name}"' for r in project.rivals if r.name in {x.name for x in starter.rivals}]
+    left += [f'the question "{q.text}"' for q in project.questions
+             if q.text in {x.text for x in starter.questions}]
+    return left
+
+
+def _leftovers_message(args, left: list[str]) -> str:
+    return (f"{args.project} still holds the starter's example text: {', '.join(left)}. "
+            "Open it in a text editor and put your own in first.")
+
+
 def cmd_init(args) -> int:
     target = Path(args.project)
     if target.exists():
         print(f"{target} already exists; not overwriting it.")
         return 1
-    text = resources.files("answershare").joinpath("templates/starter_project.toml")
-    target.write_text(text.read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
-    print(f"Wrote {target}. Fill in your brand, rivals and questions, then run: answershare check")
+    text = resources.files("answershare").joinpath(STARTER)
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text.read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
+    except OSError as e:
+        return _write_error(target, e, "the project file")
+    print(f"Wrote {target}. Open it in a text editor and put in your brand, rivals and questions.\n"
+          f"Then run: {_command(args, 'check')}")
     return 0
 
 
@@ -56,7 +91,18 @@ def cmd_check(args) -> int:
     print(f"{project.name}: {plural(len(project.questions), 'question')}, brand "
           f"{project.brand.name}, {plural(len(project.rivals), 'rival')}")
     _, problems = _engines(project, project.engines)
-    return 1 if problems else 0
+    ok = not problems
+    for s in load_all(project):
+        if s.error:
+            ok = False
+            print(f"  {s.name}: not readable: {s.error}")
+        else:
+            print(f"  {s.name}: read {Path(s.file).name}, data to {s.through}")
+    left = _starter_leftovers(project)
+    if left:
+        ok = False
+        print(_leftovers_message(args, left))
+    return 0 if ok else 1
 
 
 def _usage_error(message: str) -> int:
@@ -66,9 +112,13 @@ def _usage_error(message: str) -> int:
 
 def cmd_run(args) -> int:
     project = _project(args)
+    left = _starter_leftovers(project)
+    if left:
+        return _usage_error(_leftovers_message(args, left))
     names = project.engines
+    done: set = set()
     if args.engines:
-        names = tuple(dict.fromkeys(n.strip() for n in args.engines.split(",") if n.strip()))
+        names = tuple(dict.fromkeys(n.strip().lower() for n in args.engines.split(",") if n.strip()))
     if args.samples is not None and args.samples < 1:
         return _usage_error("--samples must be 1 or more.")
     samples = args.samples or project.samples
@@ -86,6 +136,7 @@ def cmd_run(args) -> int:
         with Store(project.db_path) as store:
             try:
                 original = store.run(args.resume)
+                done = store.done_cells(args.resume)
             except KeyError:
                 ids = [str(r.id) for r in store.runs()]
                 return _usage_error(f"There is no run {args.resume} to resume. "
@@ -109,16 +160,24 @@ def cmd_run(args) -> int:
         if not questions:
             return _usage_error(f"None of the questions run {args.resume} asked are in the project "
                                 "file any more, so there is nothing to resume.")
-    calls = len(questions) * samples
-    print(f"{project.name}: {plural(len(questions), 'question')} x {plural(samples, 'sample')}")
+    # A resumed run only asks what is missing, so only that is counted.
+    calls = {name: sum((q.id, name, s) not in done for q in questions for s in range(1, samples + 1))
+             for name in names}
+    if not any(calls.values()):
+        print(f"Run {args.resume} already has every answer, so there is nothing to ask.")
+        return 0
+    print(f"{project.name}: {plural(len(questions), 'question')} x "
+          f"{samples} {'try' if samples == 1 else 'tries'}"
+          + (f", run {args.resume} resumed" if args.resume is not None else ""))
     engines, _ = _engines(project, names)
     if not engines:
         print("No engine is ready, so nothing was asked.")
         return 1
     for name in engines:
-        cost = {"gemini": "billed to your Google Cloud project; 5,000 searches a month free",
+        cost = {"gemini": "billed to your Google Cloud project; Google counts each search the model "
+                          "runs, which can be several a call, and the first 5,000 a month are free",
                 "claude": "uses your Claude plan, $0 extra"}.get(name, "")
-        print(f"  {engine_name(name)}: {plural(calls, 'call')} ({cost})")
+        print(f"  {engine_name(name)}: {plural(calls[name], 'call')} ({cost})")
     if not args.yes:
         try:
             reply = input("Go ahead? [y/N] ").strip().lower()
@@ -129,25 +188,39 @@ def cmd_run(args) -> int:
             print("Cancelled.")
             return 1
     with Store(project.db_path) as store:
-        run_id = run_questions(project, store, engines, samples=samples, questions=questions,
-                               label=args.label or "", resume_run_id=args.resume)
+        before = {r.id for r in store.runs()}
+        try:
+            run_id = run_questions(project, store, engines, samples=samples, questions=questions,
+                                   label=args.label or "", resume_run_id=args.resume)
+        except KeyboardInterrupt:
+            started = [r.id for r in store.runs() if r.id not in before]
+            run_id = args.resume if args.resume is not None else (started[-1] if started else None)
+            print("\nStopped.")
+            if run_id is None:
+                print("Nothing was asked.")
+            else:
+                _say_whats_missing(args, project, store, run_id)
+            return 130
+        have = _say_whats_missing(args, project, store, run_id)
     print(f"Run {run_id} saved to {project.db_path}")
-    return 0
+    return 0 if have else 1
 
 
-def run_questions(*a, **k):
-    from .runner import run
+def _say_whats_missing(args, project, store, run_id: int) -> int:
+    """After a run: if some tries have no answer, how many, and the command that fills them in.
+    Returns how many answers the run holds."""
+    original = store.run(run_id)
+    wanted = {(q.id, e, s) for q in resume_questions(project, original) for e in original.engines
+              for s in range(1, original.samples + 1)}
+    have = len(wanted & store.done_cells(run_id))
+    if have < len(wanted):
+        print(f"Run {run_id} has {have} of {plural(len(wanted), 'answer')}. To ask only the rest, run: "
+              f"{_command(args, 'run', f'--resume {run_id}')}")
+    return have
 
-    return run(*a, **k)
 
-
-def resume_questions(project, original):
-    from .runner import resume_questions as started_with
-
-    return started_with(project, original)
-
-
-NO_RUNS = "No runs yet. Run `answershare run` first."
+def _no_runs(args) -> str:
+    return f"No runs yet. First run: {_command(args, 'run')}"
 
 
 def _write_error(path, e: OSError, what: str) -> int:
@@ -168,14 +241,15 @@ def cmd_report(args) -> int:
     with Store(project.db_path) as store:
         report = build_report(project, store, include_answers=False)
     if report.get("empty"):
-        print(NO_RUNS)
+        print(_no_runs(args))
         return 1
     if args.json:
         print(json.dumps(report, indent=2))
         return 0
     brands = [project.brand.name, *[r.name for r in project.rivals]]
     run = report["runs"][-1]
-    print(f"{project.name} · run of {run['date']} · {run['answers']} answers\n")
+    label = f" ({run['label']})" if run["label"] else ""
+    print(f"{project.name} · run of {run['date']}{label} · {plural(run['answers'], 'answer')}\n")
     width = max(len(b) for b in brands) + 2
     for e in ["all", *report["engines"]]:
         print(f"{engine_name(e)}")
@@ -185,6 +259,8 @@ def cmd_report(args) -> int:
             print(f"  {b:{width}} {pm(m['mention']):>17} {pm(m['citation']):>17} "
                   f"{pm(m['top']):>17}")
         print()
+    if run["missing"]:
+        print(f"{short_run(run)}\n")
     return 0
 
 
@@ -193,7 +269,7 @@ def cmd_memo(args) -> int:
     with Store(project.db_path) as store:
         report = build_report(project, store, include_answers=False)
     if report.get("empty"):
-        print(NO_RUNS)
+        print(_no_runs(args))
         return 1
     memo = build_memo(report)
     if args.out:
@@ -211,7 +287,7 @@ def cmd_site(args) -> int:
     from .site import build_site
 
     project = _project(args)
-    target = Path(args.out)
+    target = Path(args.out) if args.out else project.root / "dashboard"
     if target.exists() and not target.is_dir():
         return _usage_error(f"{target} is a file. --out needs a folder for the dashboard's files.")
     try:
@@ -222,7 +298,7 @@ def cmd_site(args) -> int:
         empty = not any(known_answers(project, store.answers(r.id)) for r in store.runs())
     if empty:
         print(f"No runs yet, so the dashboard in {out} only says so. "
-              "Run `answershare run`, then build it again.")
+              f"Ask the questions first: {_command(args, 'run')}")
         return 0
     print(f"Dashboard written to {out}. Open index.html in a browser.")
     return 0
@@ -242,7 +318,10 @@ def cmd_demo(args) -> int:
         memo = build_memo(build_report(project, store, include_answers=False))
     (folder / "memo.md").write_text(memo, encoding="utf-8", newline="\n")
     if args.site:
-        build_site(project, Path(args.site), demo=True)
+        try:
+            build_site(project, Path(args.site), demo=True)
+        except OSError as e:
+            return _write_error(e.filename or args.site, e, "the dashboard")
         print(f"Dashboard written to {Path(args.site)}")
     print(f"Memo written to {folder / 'memo.md'}")
     return 0
@@ -268,9 +347,9 @@ def main(argv: list[str] | None = None) -> int:
 
     p = with_project(sub.add_parser("run", help="ask the questions and store the answers"))
     p.add_argument("--engines", help="comma-separated, e.g. gemini,claude")
-    p.add_argument("--samples", type=int, help="times to ask each question per engine")
+    p.add_argument("--samples", type=int, help="tries per question and engine")
     p.add_argument("--questions", help="comma-separated question ids (default: all)")
-    p.add_argument("--label", help="a note saved with the run")
+    p.add_argument("--label", help="a note shown with the run in the report, memo and dashboard")
     p.add_argument("--resume", type=int, metavar="RUN_ID", help="fill in what a run missed")
     p.add_argument("-y", "--yes", action="store_true", help="don't ask for confirmation")
     p.set_defaults(func=cmd_run)
@@ -284,7 +363,7 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(func=cmd_memo)
 
     p = with_project(sub.add_parser("site", help="build the static dashboard"))
-    p.add_argument("-o", "--out", default="site-build", help="output folder")
+    p.add_argument("-o", "--out", help="output folder (default: dashboard, next to the project file)")
     p.add_argument("--demo", action="store_true", help="show the synthetic-data banner")
     p.set_defaults(func=cmd_site)
 
@@ -303,8 +382,11 @@ def main(argv: list[str] | None = None) -> int:
     except ConfigError as e:
         print(f"Project file problem: {e}", file=sys.stderr)
         return 2
+    except StoreError as e:
+        print(e, file=sys.stderr)
+        return 2
     except KeyboardInterrupt:
-        print("\nStopped. Answers so far are saved; use --resume to finish the run.")
+        print("\nStopped.")
         return 130
 
 

@@ -15,6 +15,7 @@ import sys
 
 SAVE_GEMINI_KEY = 'cmdkey /generic:AnswerShare/gemini /user:gemini "/pass:$(Get-Clipboard)"'
 GEMINI_TARGET = "AnswerShare/gemini"
+PLACEHOLDER = "your-gemini-key-here"  # what .env.example ships with; not a key
 
 
 def _windows_generic_credential(target: str) -> str | None:
@@ -72,20 +73,27 @@ def _windows_generic_credential(target: str) -> str | None:
     return ""
 
 
+GEMINI_ENV = ("GEMINI_API_KEY", "GOOGLE_API_KEY")
+
+
 def get_key(env_names: tuple[str, ...], store_target: str) -> str | None:
     for name in env_names:
         value = os.environ.get(name, "").strip()
-        if value:
+        if value and value != PLACEHOLDER:
             return value
     return _windows_generic_credential(store_target) or None
 
 
 def gemini_key() -> str | None:
-    return get_key(("GEMINI_API_KEY", "GOOGLE_API_KEY"), GEMINI_TARGET)
+    return get_key(GEMINI_ENV, GEMINI_TARGET)
 
 
 def missing_gemini_key_message() -> str:
     """Why no Gemini key was found, and how to save one."""
+    for name in GEMINI_ENV:
+        if os.environ.get(name, "").strip() == PLACEHOLDER:
+            return (f"{name} still holds the example text from .env.example, not a key. "
+                    "Put your own key from Google AI Studio there")
     if _windows_generic_credential(GEMINI_TARGET) == "":
         return ("a Gemini key entry is saved in Credential Manager as AnswerShare/gemini, but it's empty. "
                 f"Copy the key, then in PowerShell run: {SAVE_GEMINI_KEY}")

@@ -1,15 +1,17 @@
 """Claude with web search, through Claude Code in headless mode, on your Claude plan.
 
 No API key and no per-call bill: each question counts against your plan's usage instead.
-Three guards keep it that way:
+Three guards keep it that way. Each one stops Claude; other engines in the run carry on.
 
-* the API key variables are removed from the child process, and a run stops if Claude
+* the API key variables are removed from the child process, and Claude isn't asked if Claude
   Code still reports signing in with an API key;
-* a run stops if your plan reports it is drawing on paid extra usage;
-* a run stops once your plan's usage window reaches `max_plan_utilization` (default 80%).
+* Claude stops if your plan reports it is drawing on paid extra usage;
+* Claude stops once your plan's usage window reaches `max_plan_utilization` (default 80%).
+
+The last two are read from the answers, so the answer that reports them has already been made.
 
 Each question runs in an empty temporary folder with --safe-mode, no MCP servers and only
-the WebSearch tool, so none of your own files, notes or settings can reach the answer.
+the WebSearch tool, so your CLAUDE.md, skills, plugins, hooks and MCP servers can't shape it.
 """
 
 from __future__ import annotations
@@ -41,7 +43,10 @@ _KEY_VARS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDRO
 def find_claude_binary() -> str | None:
     """`claude` on PATH, else the copy bundled with the VS Code (or Cursor) extension."""
     override = os.environ.get("ANSWERSHARE_CLAUDE_BIN")
-    if override and Path(override).exists():
+    if override:
+        if not Path(override).is_file():
+            raise EngineUnavailable(f"ANSWERSHARE_CLAUDE_BIN points to {override}, which isn't a file. "
+                                    "Correct it, or clear it to use the `claude` on your PATH")
         return override
     on_path = shutil.which("claude")
     if on_path:
@@ -165,6 +170,7 @@ class ClaudeCodeEngine:
             raise ValueError("min_interval_s can't be negative and timeout_s must be above 0")
         self.binary = binary
         self._stop_reason: str | None = None
+        self._unconfirmed = False  # check() couldn't read the sign-in, so the first answer must show it
 
     def _bin(self) -> str:
         path = self.binary or find_claude_binary()
@@ -180,9 +186,10 @@ class ClaudeCodeEngine:
         binary = self._bin()
         status = self._auth_status(binary)
         if status is None:
+            self._unconfirmed = True
             return (f"Claude Code headless ({self.model}) at {binary}. `claude auth status` couldn't be "
                     "read, so the sign-in isn't confirmed yet: a run will start, the first answer is "
-                    "checked instead, and the run stops there if it used an API key (no call made)")
+                    "checked instead, and Claude stops there unless it shows a plan sign-in (no call made)")
         if not status.get("loggedIn"):
             raise EngineUnavailable("Claude Code isn't signed in. Run: claude auth login")
         method, provider = status.get("authMethod"), status.get("apiProvider") or "firstParty"
@@ -257,6 +264,13 @@ class ClaudeCodeEngine:
                 "runs Claude on a plan sign-in. Remove the key and sign in with your plan."
             )
             raise EngineUnavailable(self._stop_reason)
+        if self._unconfirmed and parsed["api_key_source"] is None:
+            self._stop_reason = (
+                "Claude Code didn't say how it is signed in, before the run or with its first answer, so "
+                "Claude stopped in case calls are billed. Update Claude Code, then try again"
+            )
+            raise EngineUnavailable(self._stop_reason)
+        self._unconfirmed = False
         if parsed["overage"]:
             self._stop_reason = "your Claude plan is drawing on paid extra usage, so Claude stopped"
         elif parsed["utilization"] >= self.max_plan_utilization:

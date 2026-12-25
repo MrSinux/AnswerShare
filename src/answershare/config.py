@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import difflib
 import re
 import tomllib
 import unicodedata
@@ -9,13 +10,54 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .detect import host_of
+from .engines import LIVE_ENGINES
 from .models import Brand, Question
 
 INTENTS = ("category", "problem", "comparison", "brand")
 
 
+# Everything a project file may hold. Anything else is a typo or a setting that doesn't exist, and
+# ignoring it would quietly change the numbers or bring back an engine you meant to leave out.
+SECTIONS = {
+    "project": ("name", "description", "data_dir"),
+    "brand": ("name", "aliases", "domains"),
+    "rivals": ("name", "aliases", "domains"),
+    "run": ("engines", "samples"),
+    "engines": LIVE_ENGINES,
+    "questions": ("id", "intent", "text"),
+    "firstparty": ("name", "file", "date_column", "value_column", "kind", "where", "engine_hint"),
+}
+LISTS = ("rivals", "questions", "firstparty")  # written as [[name]], once per entry
+
+
 class ConfigError(ValueError):
     pass
+
+
+def _only_known(raw: dict, allowed: tuple[str, ...], where: str) -> None:
+    for key in raw:
+        if key in allowed:
+            continue
+        near = difflib.get_close_matches(str(key), allowed, n=1)
+        guess = f' Did you mean "{near[0]}"?' if near else ""
+        raise ConfigError(f'unknown setting "{key}" {where}.{guess} Allowed: {", ".join(allowed)}')
+
+
+def _check_names(raw: dict) -> None:
+    """Refuse a misspelt section or setting instead of ignoring it."""
+    for key, value in raw.items():
+        if key not in SECTIONS:
+            near = difflib.get_close_matches(str(key), SECTIONS, n=1)
+            shown = (f"[[{near[0]}]]" if near[0] in LISTS else f"[{near[0]}]") if near else ""
+            guess = f" Did you mean {shown}?" if near else ""
+            raise ConfigError(f'unknown section or setting "{key}" at the top level.{guess} '
+                              f"Sections: {', '.join(SECTIONS)}")
+        if key in LISTS and isinstance(value, list):
+            for i, entry in enumerate(value):
+                if isinstance(entry, dict):
+                    _only_known(entry, SECTIONS[key], f"in [[{key}]] #{i + 1}")
+        elif isinstance(value, dict):
+            _only_known(value, SECTIONS[key], f"under [{key}]")
 
 
 @dataclass(frozen=True)
@@ -120,13 +162,21 @@ def _clean_domain(d: str) -> str:
 
 def load_project(path: str | Path) -> Project:
     path = Path(path).resolve()
+    if path.is_dir():
+        raise ConfigError(f"{path} is a folder. Give the project file inside it with -p")
     if not path.exists():
-        raise ConfigError(f"project file not found: {path}")
+        raise ConfigError(f"project file not found: {path}. To make one, run: uv run answershare init. "
+                          "If you have one somewhere else, give its path with -p")
     try:
         # utf-8-sig: Windows PowerShell 5.1 and Notepad save UTF-8 with a byte-order mark.
         raw = tomllib.loads(path.read_bytes().decode("utf-8-sig"))
     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
-        raise ConfigError(f"{path.name} isn't valid TOML (saved as UTF-8?): {e}") from None
+        slashes = (". In TOML a backslash in \"...\" starts a code, so write Windows paths with forward "
+                   "slashes: C:/exports/file.csv") if re.search(r"hex value|\\", str(e)) else ""
+        raise ConfigError(f"{path.name} isn't valid TOML (saved as UTF-8?): {e}{slashes}") from None
+    except OSError as e:
+        raise ConfigError(f"couldn't open {path}: {e.strerror or e}") from None
+    _check_names(raw)
 
     meta = _table(raw, "project", "[project]")
     if "brand" not in raw:
@@ -156,7 +206,8 @@ def load_project(path: str | Path) -> Project:
         raise ConfigError("add at least one [[questions]] entry")
 
     run = _table(raw, "run", "[run]")
-    engines = tuple(_texts(run.get("engines", ["gemini", "claude"]), "[run] engines"))
+    # Without a list, only Claude is asked: an engine that bills must be named to be used.
+    engines = tuple(e.strip().lower() for e in _texts(run.get("engines", ["claude"]), "[run] engines"))
     samples = run.get("samples", 3)
     if not isinstance(samples, int) or isinstance(samples, bool) or samples < 1:
         raise ConfigError("[run] samples must be a whole number, 1 or more")
@@ -189,6 +240,9 @@ def load_project(path: str | Path) -> Project:
             raise ConfigError(f"[[firstparty]] #{i + 1} is missing {e}") from None
         if series[-1].kind not in ("daily", "snapshot"):
             raise ConfigError(f"[[firstparty]] {s['name']}: kind must be daily or snapshot")
+        if series[-1].engine_hint not in ("", *LIVE_ENGINES):
+            raise ConfigError(f"[[firstparty]] {s['name']}: engine_hint must be "
+                              f"{' or '.join(LIVE_ENGINES)}, or left out")
 
     data_dir = Path(str(meta.get("data_dir", "answershare-data")))
     if not data_dir.is_absolute():

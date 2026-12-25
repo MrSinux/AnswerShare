@@ -43,6 +43,10 @@ CREATE TABLE IF NOT EXISTS answers (
 """
 
 
+class StoreError(RuntimeError):
+    """The answers file can't be opened."""
+
+
 def now_iso() -> str:
     return datetime.now(UTC).replace(microsecond=0).isoformat()
 
@@ -58,10 +62,21 @@ def _src_load(text: str) -> list[Source]:
 class Store:
     def __init__(self, path: str | Path):
         self.path = Path(path)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(self.path)
-        self.db.row_factory = sqlite3.Row
-        self.db.executescript(SCHEMA)
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            raise StoreError(f"Can't use the data folder {self.path.parent}: {e.strerror or e}. "
+                             "Check data_dir in the project file.") from None
+        self.db = None
+        try:
+            self.db = sqlite3.connect(self.path)
+            self.db.row_factory = sqlite3.Row
+            self.db.executescript(SCHEMA)
+        except sqlite3.Error as e:
+            if self.db is not None:
+                self.db.close()
+            raise StoreError(f"Can't open the saved answers in {self.path}: {e}. If the file is damaged, "
+                             "move it away and a new one is made at the next run.") from None
         # Databases made before runs remembered their --questions get the column added.
         # NULL there means the run asked every question.
         if "questions" not in {r["name"] for r in self.db.execute("PRAGMA table_info(runs)")}:
